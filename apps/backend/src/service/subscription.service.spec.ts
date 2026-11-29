@@ -207,6 +207,7 @@ describe('SubscriptionService', () => {
         returnedSinceLastReminder: 1,
         noReturnSinceLastReminder: 1,
         neverReminded: 1,
+        neverRemindedCadence: { withEnoughHistory: 0, tooFewOrSameDayVotes: 1, medianVotesPerWeek: null },
       });
     });
 
@@ -220,6 +221,36 @@ describe('SubscriptionService', () => {
         returnedSinceLastReminder: 0,
         noReturnSinceLastReminder: 1,
       });
+    });
+
+    it('measures how often never-reminded subscribers vote on their own', async () => {
+      // 8 votes over 14 days = 4/week.
+      await service.confirm(createConfirmToken('regular@b.cat', 'regular'));
+      for (let i = 0; i < 8; i++) {
+        await votes.save(
+          votes.create({
+            clipId: 'c1',
+            dimension: 'transcription',
+            username: 'regular',
+            targetId: String(i),
+            value: 1,
+            createdAt: `2026-01-${String(1 + i * 2).padStart(2, '0')}T00:00:00.000Z`,
+          }),
+        );
+      }
+
+      // One vote only: not enough history for a rate.
+      await service.confirm(createConfirmToken('once@b.cat', 'once'));
+      await votes.save(votes.create({ clipId: 'c2', dimension: 'transcription', username: 'once', targetId: '1', value: 1, createdAt: '2026-01-01T00:00:00.000Z' }));
+
+      // Two votes the same day: a burst, not a rate.
+      await service.confirm(createConfirmToken('burst@b.cat', 'burst'));
+      await votes.save(votes.create({ clipId: 'c3', dimension: 'transcription', username: 'burst', targetId: '1', value: 1, createdAt: '2026-01-01T09:00:00.000Z' }));
+      await votes.save(votes.create({ clipId: 'c3', dimension: 'dialect', username: 'burst', targetId: '1', value: 1, createdAt: '2026-01-01T10:00:00.000Z' }));
+
+      const result = await service.reminderEffectiveness();
+      expect(result.neverReminded).toBe(3);
+      expect(result.neverRemindedCadence).toEqual({ withEnoughHistory: 1, tooFewOrSameDayVotes: 2, medianVotesPerWeek: 4 });
     });
   });
 });

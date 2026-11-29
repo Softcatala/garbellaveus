@@ -244,7 +244,7 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
 | `POST` | `/subscriptions/request` | `{email, username}` — emails a confirmation link; stores nothing; 429 when rate-limited |
 | `POST` | `/subscriptions/confirm` | `{token}` — creates the subscription + uuid link (idempotent) |
 | `POST` | `/subscriptions/unsubscribe` | `{token}` in body or `?token=` (RFC 8058 one-click) — deletes the address and its links |
-| `GET` | `/subscriptions/reminder-effectiveness` 🔑 | Aggregate counts (never an address/username) joining the whole subscription/vote history: confirmed subscribers, how many were ever reminded, and of those, how many voted again since vs. not — an instant historical answer alongside `catvoice_reminder_outcomes_total`'s forward-looking per-reminder timeline |
+| `GET` | `/subscriptions/reminder-effectiveness` 🔑 | Aggregate counts (never an address/username) joining the whole subscription/vote history: confirmed subscribers, how many were ever reminded, and of those, how many voted again since vs. not — an instant historical answer alongside `catvoice_reminder_outcomes_total`'s forward-looking per-reminder timeline. Also `neverRemindedCadence`: how often the never-reminded (no nudge needed) vote on their own — median votes/week among those with at least 2 votes spanning a full day, plus how many don't have enough history for a rate |
 
 🔑 = requires an `X-Api-Key` header matching the backend's `API_KEY` env var
 (`ApiKeyGuard`, `apps/backend/src/inbound/api-key.guard.ts`). This only covers

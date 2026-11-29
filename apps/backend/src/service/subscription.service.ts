@@ -17,6 +17,13 @@ export interface ReminderEffectiveness {
   returnedSinceLastReminder: number;
   noReturnSinceLastReminder: number;
   neverReminded: number;
+  // How often the never-reminded keep returning on their own, i.e. without a
+  // nudge. Median rather than mean so one binge-voter can't skew it.
+  neverRemindedCadence: {
+    withEnoughHistory: number; // at least 2 votes spanning at least a full day
+    tooFewOrSameDayVotes: number;
+    medianVotesPerWeek: number | null;
+  };
 }
 
 // Confirmation requests are unauthenticated and, being stateless, would otherwise
@@ -151,29 +158,45 @@ export class SubscriptionService implements OnModuleInit {
       .leftJoin(Vote, 'v', 'v.username = l.username')
       .select('s.id', 'id')
       .addSelect('s.reminder_sent_at', 'reminderSentAt')
+      .addSelect('MIN(v.created_at)', 'firstVote')
       .addSelect('MAX(v.created_at)', 'lastVote')
+      .addSelect('COUNT(v.id)', 'voteCount')
       .groupBy('s.id')
-      .getRawMany<{ id: number; reminderSentAt: string | null; lastVote: string | null }>();
+      .getRawMany<{ id: number; reminderSentAt: string | null; firstVote: string | null; lastVote: string | null; voteCount: string }>();
 
     let everReminded = 0;
     let returned = 0;
     let noReturn = 0;
     let neverReminded = 0;
+    const votesPerWeek: number[] = [];
+    let tooFewOrSameDayVotes = 0;
     for (const row of rows) {
-      if (!row.reminderSentAt) {
-        neverReminded++;
+      if (row.reminderSentAt) {
+        everReminded++;
+        if (row.lastVote && row.lastVote > row.reminderSentAt) returned++;
+        else noReturn++;
         continue;
       }
-      everReminded++;
-      if (row.lastVote && row.lastVote > row.reminderSentAt) returned++;
-      else noReturn++;
+
+      neverReminded++;
+      const voteCount = Number(row.voteCount) || 0;
+      const spanDays = row.firstVote && row.lastVote ? (new Date(row.lastVote).getTime() - new Date(row.firstVote).getTime()) / 86_400_000 : 0;
+      if (voteCount >= 2 && spanDays >= 1) votesPerWeek.push((voteCount / spanDays) * 7);
+      else tooFewOrSameDayVotes++;
     }
+    votesPerWeek.sort((a, b) => a - b);
+
     return {
       confirmedSubscribers: rows.length,
       everReminded,
       returnedSinceLastReminder: returned,
       noReturnSinceLastReminder: noReturn,
       neverReminded,
+      neverRemindedCadence: {
+        withEnoughHistory: votesPerWeek.length,
+        tooFewOrSameDayVotes,
+        medianVotesPerWeek: votesPerWeek.length ? votesPerWeek[Math.floor(votesPerWeek.length / 2)] : null,
+      },
     };
   }
 }

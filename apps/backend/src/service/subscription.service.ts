@@ -11,6 +11,14 @@ import { normalizeEmail, verifyConfirmToken, verifyUnsubscribeToken } from '../e
 // Bumped whenever the consent wording shown in the prompt changes materially.
 export const CONSENT_VERSION = 'v1';
 
+export interface ReminderEffectiveness {
+  confirmedSubscribers: number;
+  everReminded: number;
+  returnedSinceLastReminder: number;
+  noReturnSinceLastReminder: number;
+  neverReminded: number;
+}
+
 // Confirmation requests are unauthenticated and, being stateless, would otherwise
 // let anyone make us mail an arbitrary address. Cooldowns per address and per
 // anonymous username, plus a global hourly cap, bound that. In-memory is enough:
@@ -130,5 +138,42 @@ export class SubscriptionService implements OnModuleInit {
     await this.subscriptions.delete(subscription.id);
     this.metrics.emailSubscriptionEventsTotal.inc({ event: 'unsubscribed' });
     await this.refreshSubscriberGauge();
+  }
+
+  // One query over the whole subscription/vote history, for an immediate answer
+  // rather than waiting for catvoice_reminder_outcomes_total to accumulate going
+  // forward (see MetricsService). "Returned" means at least one of the address's
+  // linked usernames voted after its last reminder was sent.
+  async reminderEffectiveness(): Promise<ReminderEffectiveness> {
+    const rows = await this.subscriptions
+      .createQueryBuilder('s')
+      .leftJoin(EmailUuidLink, 'l', 'l.subscription_id = s.id')
+      .leftJoin(Vote, 'v', 'v.username = l.username')
+      .select('s.id', 'id')
+      .addSelect('s.reminder_sent_at', 'reminderSentAt')
+      .addSelect('MAX(v.created_at)', 'lastVote')
+      .groupBy('s.id')
+      .getRawMany<{ id: number; reminderSentAt: string | null; lastVote: string | null }>();
+
+    let everReminded = 0;
+    let returned = 0;
+    let noReturn = 0;
+    let neverReminded = 0;
+    for (const row of rows) {
+      if (!row.reminderSentAt) {
+        neverReminded++;
+        continue;
+      }
+      everReminded++;
+      if (row.lastVote && row.lastVote > row.reminderSentAt) returned++;
+      else noReturn++;
+    }
+    return {
+      confirmedSubscribers: rows.length,
+      everReminded,
+      returnedSinceLastReminder: returned,
+      noReturnSinceLastReminder: noReturn,
+      neverReminded,
+    };
   }
 }

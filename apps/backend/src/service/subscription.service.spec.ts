@@ -182,4 +182,44 @@ describe('SubscriptionService', () => {
       await expect(service.unsubscribe('bad')).rejects.toMatchObject({ status: 400 });
     });
   });
+
+  describe('reminderEffectiveness', () => {
+    it('counts subscribers who returned, did not return, and were never reminded', async () => {
+      await service.confirm(createConfirmToken('fresh@b.cat', 'fresh')); // never reminded
+
+      await service.confirm(createConfirmToken('returned@b.cat', 'returner'));
+      const returnedSub = (await subs.findOne({ where: { email: 'returned@b.cat' } }))!;
+      await subs.update(returnedSub.id, { reminderSentAt: '2026-01-01T00:00:00.000Z' });
+      await votes.save(
+        votes.create({ clipId: 'c1', dimension: 'transcription', username: 'returner', targetId: '1', value: 1, createdAt: '2026-01-05T00:00:00.000Z' }),
+      );
+
+      await service.confirm(createConfirmToken('quiet@b.cat', 'quiet'));
+      const quietSub = (await subs.findOne({ where: { email: 'quiet@b.cat' } }))!;
+      await subs.update(quietSub.id, { reminderSentAt: '2026-01-01T00:00:00.000Z' });
+      await votes.save(
+        votes.create({ clipId: 'c2', dimension: 'transcription', username: 'quiet', targetId: '1', value: 1, createdAt: '2025-12-01T00:00:00.000Z' }),
+      );
+
+      expect(await service.reminderEffectiveness()).toEqual({
+        confirmedSubscribers: 3,
+        everReminded: 2,
+        returnedSinceLastReminder: 1,
+        noReturnSinceLastReminder: 1,
+        neverReminded: 1,
+      });
+    });
+
+    it('counts a reminded subscriber with no votes at all as not returned', async () => {
+      await service.confirm(createConfirmToken('silent@b.cat', 'silent'));
+      const sub = (await subs.findOne({ where: { email: 'silent@b.cat' } }))!;
+      await subs.update(sub.id, { reminderSentAt: '2026-01-01T00:00:00.000Z' });
+
+      expect(await service.reminderEffectiveness()).toMatchObject({
+        everReminded: 1,
+        returnedSinceLastReminder: 0,
+        noReturnSinceLastReminder: 1,
+      });
+    });
+  });
 });

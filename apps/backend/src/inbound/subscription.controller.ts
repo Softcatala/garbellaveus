@@ -1,6 +1,7 @@
-import { Body, Controller, Get, HttpCode, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
 import { IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { SubscriptionService } from '../service/subscription.service';
+import { ApiKeyGuard } from './api-key.guard';
 
 class RequestConfirmationDto {
   @IsEmail() @MaxLength(254) email: string;
@@ -19,6 +20,14 @@ export class SubscriptionController {
   async status(@Query('username') username = '') {
     if (!username) return { subscribed: false, validations: 0 };
     return this.service.status(username);
+  }
+
+  // Aggregate counts only, never an address or username — see
+  // SubscriptionService.reminderEffectiveness.
+  @UseGuards(ApiKeyGuard)
+  @Get('reminder-effectiveness')
+  async reminderEffectiveness() {
+    return this.service.reminderEffectiveness();
   }
 
   @Post('request')

@@ -212,7 +212,11 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
 - **Metrics**: `catvoice_emails_total{kind,outcome}` (sent | failed |
   not_configured), `catvoice_email_subscription_events_total{event}` (requested |
   rate_limited | confirmed | unsubscribed) and the gauge `catvoice_email_subscribers`,
-  charted in the GarbellaVeus dashboard in `docker/monitor`.
+  charted in the GarbellaVeus dashboard in `docker/monitor`. Reminder effectiveness:
+  `catvoice_reminder_outcomes_total{outcome}` (returned | no_return), incremented once
+  per reminder, exactly 7 days (`REMINDER_INTERVAL_MS`) after it was sent, based on
+  whether the subscriber voted again in between (`ReminderService.scoreReminderOutcome`).
+  Return rate = `returned / (returned + no_return)`.
 - **Env**: `HMAC_SECRET_KEY` (required for these routes), `FRONTEND_BASE_URL`,
   `SMTP_HOST/PORT/SECURITY/USER/PASSWORD`, `EMAIL_FROM_ADDRESS/NAME`. With
   `SMTP_HOST` empty, emails are written to the log instead of sent.

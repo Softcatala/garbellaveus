@@ -28,6 +28,11 @@ export class EmailSubscription {
   @Column('integer', { name: 'reminder_count', default: 0 })
   reminderCount: number;
 
+  // The reminderSentAt value already scored into catvoice_reminder_outcomes_total,
+  // so the weekly run scores each reminder's outcome exactly once.
+  @Column({ name: 'reminder_outcome_at', type: 'varchar', nullable: true })
+  reminderOutcomeAt: string | null;
+
   @OneToMany(() => EmailUuidLink, (l) => l.subscription)
   links: EmailUuidLink[];
 }

@@ -4,6 +4,7 @@ import { In, Repository } from 'typeorm';
 import { EmailSubscription } from '../domain/email-subscription.entity';
 import { Vote } from '../domain/vote.entity';
 import { EmailService } from '../email/email.service';
+import { MetricsService } from '../observability/metrics.service';
 import { ClipService } from './clip.service';
 import { TranscriptionService } from './transcription.service';
 import { deduplicateTranscriptions } from './unique-transcriptions';
@@ -51,6 +52,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     private readonly email: EmailService,
     private readonly clips: ClipService,
     private readonly transcriptions: TranscriptionService,
+    private readonly metrics: MetricsService,
   ) {}
 
   onModuleInit(): void {
@@ -114,6 +116,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
         .where({ username: In(usernames) })
         .getRawOne<{ lastVote: string | null; clips: string }>();
       const lastVote = stats?.lastVote;
+      await this.scoreReminderOutcome(sub, lastVote, now);
       if (!lastVote) continue;
 
       // Activity since the last reminder resets the cap.
@@ -135,5 +138,19 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
       }
     }
     return sent;
+  }
+
+  // Scores whether the most recently sent reminder brought the person back,
+  // exactly once, a week after it went out (so a return just before that point
+  // isn't missed, and one that never comes isn't counted early). Independent of
+  // whether a new reminder ends up being sent this run, so someone who keeps
+  // voting every few days still gets their reminder scored on schedule.
+  private async scoreReminderOutcome(sub: EmailSubscription, lastVote: string | null | undefined, now: Date): Promise<void> {
+    if (!sub.reminderSentAt || sub.reminderOutcomeAt === sub.reminderSentAt) return;
+    if (now.getTime() - new Date(sub.reminderSentAt).getTime() < REMINDER_INTERVAL_MS) return;
+
+    const returned = !!lastVote && lastVote > sub.reminderSentAt;
+    this.metrics.reminderOutcomesTotal.inc({ outcome: returned ? 'returned' : 'no_return' });
+    await this.subscriptions.update(sub.id, { reminderOutcomeAt: sub.reminderSentAt });
   }
 }

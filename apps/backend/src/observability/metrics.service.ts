@@ -119,6 +119,13 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  readonly reminderOutcomesTotal = new client.Counter({
+    name: 'catvoice_reminder_outcomes_total',
+    help: 'Reminders scored a week after sending, by whether the subscriber voted again before being scored',
+    labelNames: ['outcome'], // returned | no_return
+    registers: [this.registry],
+  });
+
   constructor() {
     client.collectDefaultMetrics({ register: this.registry });
   }

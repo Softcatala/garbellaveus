@@ -3,6 +3,7 @@ import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ReminderService, nextRun, REMINDER_INTERVAL_MS } from './reminder.service';
 import { EmailService } from '../email/email.service';
+import { MetricsService } from '../observability/metrics.service';
 import { ClipService } from './clip.service';
 import { TranscriptionService } from './transcription.service';
 import { EmailSubscription } from '../domain/email-subscription.entity';
@@ -21,6 +22,7 @@ describe('ReminderService', () => {
   let subs: Repository<EmailSubscription>;
   let links: Repository<EmailUuidLink>;
   let votes: Repository<Vote>;
+  let metrics: MetricsService;
   const email = {
     smtpConfigured: true,
     buildReminder: jest.fn((to: string, clips: number) => ({ to, clips })),
@@ -47,12 +49,14 @@ describe('ReminderService', () => {
       ],
       providers: [
         ReminderService,
+        MetricsService,
         { provide: EmailService, useValue: email },
         { provide: ClipService, useValue: clipService },
         { provide: TranscriptionService, useValue: transcriptionService },
       ],
     }).compile();
     service = module.get(ReminderService);
+    metrics = module.get(MetricsService);
     subs = module.get(getRepositoryToken(EmailSubscription));
     links = module.get(getRepositoryToken(EmailUuidLink));
     votes = module.get(getRepositoryToken(Vote));
@@ -178,6 +182,41 @@ describe('ReminderService', () => {
 
   it('uses the weekly interval Arena uses', () => {
     expect(REMINDER_INTERVAL_MS).toBe(7 * DAY);
+  });
+
+  describe('reminder outcome scoring', () => {
+    const outcomes = async () => {
+      const out: Record<string, number> = {};
+      for (const v of (await metrics.reminderOutcomesTotal.get()).values) out[v.labels.outcome as string] = v.value;
+      return out;
+    };
+
+    it('scores a reminder as returned once the week is up and the person voted since', async () => {
+      await subscriber({ lastVote: ago(8 * DAY), sentAt: ago(10 * DAY), count: 1 });
+      await service.sendDueReminders(NOW);
+      expect(await outcomes()).toEqual({ returned: 1 });
+    });
+
+    it('scores a reminder as no_return once the week is up with no new vote', async () => {
+      await subscriber({ lastVote: ago(30 * DAY), sentAt: ago(8 * DAY), count: 1 });
+      await service.sendDueReminders(NOW);
+      expect(await outcomes()).toEqual({ no_return: 1 });
+    });
+
+    it('does not score before a week has passed since the reminder', async () => {
+      await subscriber({ lastVote: ago(30 * DAY), sentAt: ago(3 * DAY), count: 1 });
+      await service.sendDueReminders(NOW);
+      expect(await outcomes()).toEqual({});
+    });
+
+    it('scores each reminder only once', async () => {
+      // Capped at MAX_REMINDERS with no vote since, so no new reminder goes out
+      // and reminderSentAt stays put across both runs.
+      await subscriber({ lastVote: ago(30 * DAY), sentAt: ago(20 * DAY), count: 3 });
+      await service.sendDueReminders(NOW);
+      await service.sendDueReminders(NOW);
+      expect(await outcomes()).toEqual({ no_return: 1 });
+    });
   });
 });
 

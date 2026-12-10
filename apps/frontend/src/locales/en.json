@@ -108,6 +108,7 @@
     "suggestDialect": "Suggest this dialect",
     "skip": "Skip",
     "notRelevant": "⚑ Not relevant",
+    "notRelevantCta": "⚑ Not Catalan / noise",
     "notRelevantTitle": "Flag this clip as irrelevant (wrong language, multiple speakers, no speech, etc.)",
     "irrelevantReasonPrompt": "Why is this clip irrelevant?",
     "flagIrrelevantConfirm": "Flag as irrelevant",

@@ -420,6 +420,10 @@ export function EvaluatePage({ username }: Props) {
     ? (userRelevanceVote!.targetId as IrrelevantReason)
     : undefined;
 
+  // The Yes/No/Skip row is replaced by its own action row in some steps
+  // (dialect pickers, transcription correction).
+  const showVoteRow = !dialectPicker && !(dimension === 'dialect' && !dialectResolved.value) && !(dimension === 'transcription' && transcriptionCorrecting);
+
   const openIrrelevantPicker = () => {
     if (userRelevanceReason) setIrrelevantReason(userRelevanceReason);
     setIrrelevantPicker(true);
@@ -828,38 +832,44 @@ export function EvaluatePage({ username }: Props) {
           {/* Vote buttons — hidden while the dialect correction picker, the dialect
               "suggest one from scratch" picker, or the transcription correction
               step (each of which has its own action row) is the active UI */}
-          {!dialectPicker && !(dimension === 'dialect' && !dialectResolved.value) && !(dimension === 'transcription' && transcriptionCorrecting) && (
-            <div className="flex gap-3">
+          {showVoteRow && (
+            <div className="flex flex-wrap gap-3">
               <button
                 onClick={() => vote(1)}
                 disabled={voting || audioBlocked || (dimension === 'transcription' && !originalText.trim()) || (dimension === 'gender' && !genderResolved.value)}
-                className="flex-1 bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white font-semibold py-3 px-2 rounded-xl transition flex items-center justify-center gap-2 text-sm sm:text-base leading-tight text-center"
+                className="flex-1 min-w-0 bg-green-600 hover:bg-green-700 disabled:opacity-40 text-white font-semibold py-3 px-2 rounded-xl transition flex items-center justify-center gap-2 text-sm sm:text-base leading-tight text-center"
               >
                 {correctLabel}
               </button>
               <button
                 onClick={() => vote(-1)}
                 disabled={voting || audioBlocked || (dimension === 'transcription' && !originalText.trim()) || (dimension === 'gender' && !genderResolved.value)}
-                className="flex-1 bg-red-500 hover:bg-red-600 disabled:opacity-40 text-white font-semibold py-3 px-2 rounded-xl transition flex items-center justify-center gap-2 text-sm sm:text-base leading-tight text-center"
+                className="flex-1 min-w-0 bg-red-500 hover:bg-red-600 disabled:opacity-40 text-white font-semibold py-3 px-2 rounded-xl transition flex items-center justify-center gap-2 text-sm sm:text-base leading-tight text-center"
               >
                 {incorrectLabel}
               </button>
               <button
+                onClick={() => (irrelevantPicker ? setIrrelevantPicker(false) : openIrrelevantPicker())}
+                disabled={voting}
+                className="flex-1 min-w-0 bg-orange-500 hover:bg-orange-600 disabled:opacity-40 text-white font-semibold py-3 px-2 rounded-xl transition flex items-center justify-center gap-2 text-sm sm:text-base leading-tight text-center"
+                title={t('evaluate.notRelevantTitle')}
+              >
+                {t('evaluate.notRelevantCta')}
+              </button>
+              <button
                 onClick={skip}
                 disabled={voting}
-                className="px-6 bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-3 rounded-xl transition"
+                className="w-full sm:w-auto px-6 bg-gray-100 hover:bg-gray-200 text-gray-600 font-medium py-2 sm:py-3 rounded-xl transition"
               >
                 {t('evaluate.skip')}
               </button>
             </div>
           )}
 
-          {/* Always visible under the CTAs (collapsible, state persisted) so reviewers can judge the text */}
-          {dimension === 'transcription' && <TranscriptionGuidelines />}
 
           {/* Not relevant flag + report an issue */}
           <div className="flex justify-center items-center gap-4">
-            {!userRelevanceVote && (
+            {!userRelevanceVote && !showVoteRow && (
               <button
                 onClick={() => (irrelevantPicker ? setIrrelevantPicker(false) : openIrrelevantPicker())}
                 disabled={voting}
@@ -936,6 +946,10 @@ export function EvaluatePage({ username }: Props) {
               </div>
             </div>
           )}
+
+          {/* Always visible under the CTAs (collapsible, state persisted) so reviewers can
+              judge the text; placed after the flag picker so that opens right by the buttons */}
+          {dimension === 'transcription' && <TranscriptionGuidelines />}
 
           {reportOpen && (
             <div className="bg-white rounded-2xl border border-gray-200 p-4">

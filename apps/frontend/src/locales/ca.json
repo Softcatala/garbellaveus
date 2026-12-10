@@ -108,6 +108,7 @@
     "suggestDialect": "Suggereix aquest dialecte",
     "skip": "Omet",
     "notRelevant": "⚑ No és en català / diversos parlants / soroll",
+    "notRelevantCta": "⚑ No és català / soroll",
     "notRelevantTitle": "Marca aquest clip com a irrellevant (llengua incorrecta, diversos parlants, sense veu, etc.)",
     "irrelevantReasonPrompt": "Per què és irrellevant aquest clip?",
     "flagIrrelevantConfirm": "Marca com a irrellevant",

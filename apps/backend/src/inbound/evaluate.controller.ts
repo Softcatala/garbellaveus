@@ -23,7 +23,7 @@ export class EvaluateController {
     if (!result) throw new NotFoundException(`Clip ${clipId} not found`);
     const rawTranscriptions = await this.transcriptionService.findByClip(clipId);
     const uniqueTranscriptions = deduplicateTranscriptions(rawTranscriptions);
-    const votes = await this.voteService.summaryForClip(clipId);
+    const votes = await this.voteService.summaryForClip(clipId, username);
     const userVotes = username ? await this.voteService.userVotesForClip(clipId, username) : [];
     return { clip: result.clip, uniqueTranscriptions, votes, userVotes };
   }
@@ -42,7 +42,7 @@ export class EvaluateController {
     const rawTranscriptions = await this.transcriptionService.findByClip(clip.clipId);
     const uniqueTranscriptions = deduplicateTranscriptions(rawTranscriptions);
 
-    const votes = await this.voteService.summaryForClip(clip.clipId);
+    const votes = await this.voteService.summaryForClip(clip.clipId, username);
     const userVotes = username ? await this.voteService.userVotesForClip(clip.clipId, username) : [];
 
     return { clip, uniqueTranscriptions, votes, userVotes };

@@ -17,7 +17,7 @@ export const MAX_REMINDERS = 3;
 const TIMEZONE = 'Europe/Madrid';
 const MAX_CARD_CHARS = 300;
 
-function madridOffsetMs(instant: Date): number {
+export function madridOffsetMs(instant: Date): number {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-GB', {
       timeZone: TIMEZONE, hourCycle: 'h23',

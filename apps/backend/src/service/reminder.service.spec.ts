@@ -1,3 +1,5 @@
+import { PlayerProfile } from '../domain/player-profile.entity';
+import { ShadowbanService } from './shadowban.service';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -42,12 +44,12 @@ describe('ReminderService', () => {
         TypeOrmModule.forRoot({
           type: 'sqlite',
           database: ':memory:',
-          entities: [EmailSubscription, EmailUuidLink, Clip, Transcription, Vote, IssueReport],
+          entities: [EmailSubscription, EmailUuidLink, Clip, Transcription, Vote, IssueReport, PlayerProfile],
           synchronize: true,
         }),
-        TypeOrmModule.forFeature([EmailSubscription, EmailUuidLink, Vote, Clip]),
+        TypeOrmModule.forFeature([EmailSubscription, EmailUuidLink, Vote, Clip, PlayerProfile]),
       ],
-      providers: [
+      providers: [ShadowbanService, 
         ReminderService,
         MetricsService,
         { provide: EmailService, useValue: email },

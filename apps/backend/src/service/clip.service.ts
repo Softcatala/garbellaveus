@@ -1,11 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like } from 'typeorm';
+import { In, Repository, Like } from 'typeorm';
 import { Clip } from '../domain/clip.entity';
 import { Transcription } from '../domain/transcription.entity';
 import { Vote } from '../domain/vote.entity';
 import { IssueReport } from '../domain/issue-report.entity';
 import { MetricsService } from '../observability/metrics.service';
+import { ShadowbanService } from './shadowban.service';
 
 export interface ClipWithBest {
   clip: Clip;
@@ -30,6 +31,15 @@ export type IrrelevantReason = (typeof IRRELEVANT_REASONS)[number];
 export const MIN_SEARCH_LENGTH = 3;
 export const SEARCH_COUNT_CAP = 1000;
 
+// Share of clips served from those other evaluators already answered, instead of
+// at random. Overlap is what lets votes reach consensus (golden) and what lets
+// the ranking check each player's votes against other people's. Only clips with
+// fewer than OVERLAP_MAX_VOTERS evaluators so far qualify.
+export const OVERLAP_SHARE = 0.25;
+export const OVERLAP_MAX_VOTERS = 3;
+// SQL LIKE shape of a browser UUID: real evaluators, not script voters.
+const PLAYER_USERNAME_LIKE = '________-____-____-____-____________';
+
 export interface ClipPage {
   items: ClipWithBest[];
   total: number;
@@ -45,6 +55,7 @@ export class ClipService {
     @InjectRepository(Vote) private readonly votes: Repository<Vote>,
     @InjectRepository(IssueReport) private readonly issueReports: Repository<IssueReport>,
     private readonly metrics: MetricsService,
+    private readonly shadowbans: ShadowbanService,
   ) {}
 
   async list(search: string, page: number, limit: number): Promise<ClipPage> {
@@ -138,6 +149,11 @@ export class ClipService {
       }
     }
 
+    if (username && Math.random() < OVERLAP_SHARE) {
+      const shared = await this.sharedClip(dimension, excludedIds);
+      if (shared) return shared;
+    }
+
     const sample = await baseQb().orderBy('RANDOM()').limit(SAMPLE_SIZE).getMany();
     const candidates = sample.filter((c) => !excludedIds.has(c.clipId));
 
@@ -197,6 +213,35 @@ export class ClipService {
     return null;
   }
 
+  // A clip other evaluators have already answered in this dimension, that this
+  // evaluator hasn't, with audio and not ruled irrelevant. Null when none.
+  async sharedClip(dimension: string, excludedIds: ReadonlySet<string>): Promise<Clip | null> {
+    const rows = await this.votes
+      .createQueryBuilder('v')
+      .select('v.clip_id', 'clipId')
+      .where('v.dimension = :dimension', { dimension })
+      .andWhere('v.username LIKE :shape', { shape: PLAYER_USERNAME_LIKE })
+      .andWhere(...this.shadowbans.sqlExclusion())
+      .groupBy('v.clip_id')
+      .having('COUNT(DISTINCT v.username) < :max', { max: OVERLAP_MAX_VOTERS })
+      .getRawMany<{ clipId: string }>();
+    const ids = rows.map((r) => r.clipId).filter((id) => !excludedIds.has(id));
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    if (ids.length === 0) return null;
+    const clips = await this.clips.find({ where: { clipId: In(ids.slice(0, 50)) } });
+    const usable = clips.filter((c) => c.isRelevant !== false && c.tarFile != null);
+    return usable.length > 0 ? usable[Math.floor(Math.random() * usable.length)] : null;
+  }
+
+  // Irrelevance flags that count: shadowbanned flags are left out.
+  private async countedFlags(clipId: string): Promise<number> {
+    const flags = await this.votes.find({ where: { clipId, dimension: 'relevance', value: -1 }, select: ['username'] });
+    return flags.filter((f) => !this.shadowbans.isBanned(f.username)).length;
+  }
+
   async flagIrrelevant(clipId: string, username: string, reason: IrrelevantReason): Promise<void> {
     this.metrics.clipsFlaggedIrrelevantTotal.inc({ reason });
     // One 'relevance' vote per user per clip, regardless of reason — if the
@@ -218,7 +263,7 @@ export class ClipService {
       );
     }
     // If 2+ users flag it, mark it irrelevant
-    const flags = await this.votes.count({ where: { clipId, dimension: 'relevance', value: -1 } });
+    const flags = await this.countedFlags(clipId);
     if (flags >= 2) {
       await this.clips.update({ clipId }, { isRelevant: false });
     }
@@ -231,9 +276,10 @@ export class ClipService {
   async unflagIrrelevant(clipId: string, username: string): Promise<void> {
     const existing = await this.votes.findOne({ where: { clipId, dimension: 'relevance', username } });
     if (!existing) return;
-    const flagsBefore = await this.votes.count({ where: { clipId, dimension: 'relevance', value: -1 } });
+    const flagsBefore = await this.countedFlags(clipId);
     await this.votes.delete(existing.id);
-    if (existing.value === -1 && flagsBefore >= 2 && flagsBefore - 1 < 2) {
+    const flagsAfter = await this.countedFlags(clipId);
+    if (existing.value === -1 && flagsBefore >= 2 && flagsAfter < 2) {
       await this.clips.update({ clipId }, { isRelevant: null });
     }
   }
@@ -245,7 +291,8 @@ export class ClipService {
     });
 
     // Best transcription: pick by net votes, fall back to first non-candidate, then first candidate
-    const allVotes = await this.votes.find({ where: { clipId: clip.clipId, dimension: 'transcription' } });
+    const counts = (v: Vote) => !this.shadowbans.isBanned(v.username);
+    const allVotes = (await this.votes.find({ where: { clipId: clip.clipId, dimension: 'transcription' } })).filter(counts);
     const netByTarget: Record<string, number> = {};
     for (const v of allVotes) {
       if (v.targetId) {
@@ -281,7 +328,7 @@ export class ClipService {
     for (const [targetId, net] of Object.entries(netByTarget)) {
       voteSummary['transcription'] = Math.max(voteSummary['transcription'] ?? 0, net);
     }
-    const genderVotes = await this.votes.find({ where: { clipId: clip.clipId, dimension: 'gender' } });
+    const genderVotes = (await this.votes.find({ where: { clipId: clip.clipId, dimension: 'gender' } })).filter(counts);
     voteSummary['gender'] = genderVotes.reduce((s, v) => s + v.value, 0);
 
     return { clip, bestTranscription, voteSummary };

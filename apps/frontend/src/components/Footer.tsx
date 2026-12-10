@@ -16,6 +16,8 @@ export function Footer() {
       <Link to={ROUTES.about} className="hover:text-gray-600">{t('footer.about')}</Link>
       <span className="mx-3 text-gray-200">|</span>
       <Link to={ROUTES.guidelines} className="hover:text-gray-600">{t('footer.guidelines')}</Link>
+      <span className="mx-3 text-gray-200">|</span>
+      <Link to={ROUTES.settings} className="hover:text-gray-600">{t('footer.settings')}</Link>
       {FORCED_LANGUAGE === null && (
         <>
           <span className="mx-3 text-gray-200">|</span>

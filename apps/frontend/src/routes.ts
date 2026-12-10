@@ -4,6 +4,8 @@ export const ROUTES = {
   home: '/',
   list: '/llista',
   evaluate: '/avalua',
+  ranking: '/classificacio',
+  settings: '/preferencies',
   about: '/quant-a',
   guidelines: '/pautes',
   confirmEmail: '/confirma-correu',

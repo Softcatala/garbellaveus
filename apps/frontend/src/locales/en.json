@@ -5,7 +5,8 @@
     "retry": "Retry"
   },
   "header": {
-    "by": "a Softcatalà project"
+    "by": "a Softcatalà project",
+    "ranking": "Ranking"
   },
   "home": {
     "title": "GarbellaVeus",
@@ -243,7 +244,8 @@
   "footer": {
     "about": "About",
     "language": "Language",
-    "guidelines": "Transcription guide"
+    "guidelines": "Transcription guide",
+    "settings": "Settings"
   },
   "about": {
     "title": "About this project",
@@ -345,5 +347,73 @@
     "done": "Done. Your address has been deleted and you won't receive more emails.",
     "error": "Could not unsubscribe. Please try again.",
     "back": "Back to home"
+  },
+  "ranking": {
+    "title": "Ranking",
+    "subtitle": "Everyone appears under a randomly picked name of a native animal: nobody can tell who is behind it.",
+    "level": "Level {{level}}",
+    "levelShort": "Lv. {{level}}",
+    "rankOf": "#{{rank}} of {{total}}",
+    "toNextLevel": "{{points}} / {{next}} points to level {{level}}",
+    "points_one": "{{count}} point",
+    "points_other": "{{count}} points",
+    "you": "you",
+    "youAre": "In the ranking you are",
+    "yourProgress": "Your progress",
+    "thisWeek": "This week",
+    "allTime": "All time",
+    "noPointsThisWeek": "No points yet",
+    "topThisWeek": "You're the top contributor this week!",
+    "ahead_one": "{{count}} more point to pass {{alias}}.",
+    "ahead_other": "{{count}} more points to pass {{alias}}.",
+    "hiddenNote": "You're not in the public ranking. Only you can see your position.",
+    "notYet": "You're not in the ranking yet. Evaluate your first clip to get a name and a level.",
+    "startEvaluating": "Start evaluating",
+    "emptyWeek": "Nobody has contributed yet this week. You could be the first!",
+    "emptyAllTime": "Nobody is in the ranking yet.",
+    "howTitle": "How points work",
+    "howAnswer": "1 point for each clip you evaluate or mark as unusable.",
+    "howCorrection": "3 points when you correct a transcription.",
+    "howAgreement": "When other people evaluated the same clip: +1 if you agree with them, −2 if you don't. Answering at random loses points.",
+    "howLevels": "Each level costs a little more than the last: 10 points for level 2, 30 for level 3, 60 for level 4…",
+    "howWeek": "The weekly ranking restarts every Monday at midnight.",
+    "howAnonymous": "Your animal name is picked at random and reveals nothing about you. If you left your email from more than one device, they all count as one person.",
+    "strip": {
+      "firstAnswer": "Evaluate this clip to join the ranking.",
+      "seeRanking": "See the ranking",
+      "levelUp": "You reached level {{level}}!",
+      "topThisWeek": "#1 this week!",
+      "title": "See the ranking"
+    },
+    "colName": "Name",
+    "colLevel": "Level",
+    "colPoints": "Points",
+    "settingsHint": "You can hide yourself from the ranking or turn it off completely in",
+    "settingsLink": "Settings",
+    "turnedOff": "You turned rankings and levels off. You can turn them back on in Settings."
+  },
+  "announcement": {
+    "title": "New: rankings and levels",
+    "body": "Every clip you evaluate now earns points, you level up and you can see where you stand. You appear under an anonymous animal name: {{alias}}. We hope you like it!",
+    "seeRanking": "See the ranking",
+    "understood": "Got it",
+    "preferNot": "I'd rather not see this",
+    "optedOut": "Done: you won't see the ranking or appear in it. You can turn it back on any time in",
+    "settingsLink": "Settings",
+    "close": "Close"
+  },
+  "settings": {
+    "title": "Settings",
+    "nameTitle": "Your name in the ranking",
+    "noNameYet": "You don't have one yet. You'll get one when you evaluate your first clip.",
+    "nameFixed": "The name is picked at random and can't be changed. That way the ranking never shows real names or any personal data.",
+    "gamificationLabel": "Show rankings and levels",
+    "gamificationHint": "Points, levels, your position and the progress bar while you evaluate. Turn it off and you won't see any of it.",
+    "publicLabel": "Appear in the public ranking",
+    "publicHint": "Other people see your animal name, level and points. Turn it off and only you will see your position.",
+    "saved": "Saved.",
+    "error": "Couldn't save. Please try again.",
+    "deviceNote": "Settings apply to this browser and to any other where you confirmed the same email address.",
+    "seeRanking": "See the ranking"
   }
 }

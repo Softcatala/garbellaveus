@@ -5,7 +5,8 @@
     "retry": "Torna-ho a provar"
   },
   "header": {
-    "by": "un projecte de Softcatalà"
+    "by": "un projecte de Softcatalà",
+    "ranking": "Classificació"
   },
   "home": {
     "title": "GarbellaVeus",
@@ -243,7 +244,8 @@
   "footer": {
     "about": "Quant a",
     "language": "Llengua",
-    "guidelines": "Guia de transcripció"
+    "guidelines": "Guia de transcripció",
+    "settings": "Preferències"
   },
   "about": {
     "title": "Sobre aquest projecte",
@@ -345,5 +347,73 @@
     "done": "Fet. L'adreça s'ha eliminat i no rebràs més correus.",
     "error": "No s'ha pogut fer la baixa. Torna-ho a provar.",
     "back": "Torna a l'inici"
+  },
+  "ranking": {
+    "title": "Classificació",
+    "subtitle": "Tothom hi apareix amb un nom d'animal autòcton triat a l'atzar: ningú no pot saber qui hi ha al darrere.",
+    "level": "Nivell {{level}}",
+    "levelShort": "Nv. {{level}}",
+    "rankOf": "#{{rank}} de {{total}}",
+    "toNextLevel": "{{points}} / {{next}} punts per al nivell {{level}}",
+    "points_one": "{{count}} punt",
+    "points_other": "{{count}} punts",
+    "you": "tu",
+    "youAre": "A la classificació ets",
+    "yourProgress": "El teu progrés",
+    "thisWeek": "Aquesta setmana",
+    "allTime": "De sempre",
+    "noPointsThisWeek": "Encara sense punts",
+    "topThisWeek": "Ets qui més ha contribuït aquesta setmana!",
+    "ahead_one": "Et falta {{count}} punt per passar {{alias}}.",
+    "ahead_other": "Et falten {{count}} punts per passar {{alias}}.",
+    "hiddenNote": "No surts a la classificació pública. Només tu veus la teva posició.",
+    "notYet": "Encara no hi surts. Avalua el teu primer tall i tindràs nom i nivell.",
+    "startEvaluating": "Comença a avaluar",
+    "emptyWeek": "Aquesta setmana encara no ha contribuït ningú. Pots ser la primera persona!",
+    "emptyAllTime": "Encara no hi ha ningú a la classificació.",
+    "howTitle": "Com es compten els punts",
+    "howAnswer": "1 punt per cada tall que avalues o marques com a no vàlid.",
+    "howCorrection": "3 punts quan corregeixes una transcripció.",
+    "howAgreement": "Quan altres persones han avaluat el mateix tall: +1 si hi coincideixes i −2 si no. Respondre a l'atzar fa perdre punts.",
+    "howLevels": "Cada nivell costa una mica més que l'anterior: 10 punts per al nivell 2, 30 per al 3, 60 per al 4…",
+    "howWeek": "La classificació setmanal es reinicia cada dilluns a mitjanit.",
+    "howAnonymous": "El nom d'animal es tria a l'atzar i no revela res de tu. Si has deixat el correu des de més d'un dispositiu, tots compten com una sola persona.",
+    "strip": {
+      "firstAnswer": "Avalua aquest tall i entraràs a la classificació.",
+      "seeRanking": "Mira la classificació",
+      "levelUp": "Has pujat al nivell {{level}}!",
+      "topThisWeek": "#1 aquesta setmana!",
+      "title": "Mira la classificació"
+    },
+    "colName": "Nom",
+    "colLevel": "Nivell",
+    "colPoints": "Punts",
+    "settingsHint": "Pots amagar-te de la classificació o desactivar-la del tot a",
+    "settingsLink": "Preferències",
+    "turnedOff": "Has desactivat la classificació i els nivells. Pots tornar-los a activar a les preferències."
+  },
+  "announcement": {
+    "title": "Novetat: classificació i nivells",
+    "body": "Ara cada tall que avalues et dona punts, puges de nivell i pots veure en quina posició estàs. Hi surts amb un nom d'animal anònim: {{alias}}. Esperem que t'agradi!",
+    "seeRanking": "Mira la classificació",
+    "understood": "Entesos",
+    "preferNot": "Prefereixo no veure-ho",
+    "optedOut": "D'acord: ja no veuràs la classificació ni hi sortiràs. Pots tornar-la a activar quan vulguis a",
+    "settingsLink": "Preferències",
+    "close": "Tanca"
+  },
+  "settings": {
+    "title": "Preferències",
+    "nameTitle": "El teu nom a la classificació",
+    "noNameYet": "Encara no en tens. Te n'assignarem un quan avaluïs el primer tall.",
+    "nameFixed": "El nom es tria a l'atzar i no es pot canviar. Així a la classificació no hi apareixen mai noms reals ni cap dada personal.",
+    "gamificationLabel": "Mostra la classificació i els nivells",
+    "gamificationHint": "Punts, nivells, posició i la barra de progrés mentre avalues. Si ho desactives, no en veuràs res.",
+    "publicLabel": "Apareix a la classificació pública",
+    "publicHint": "Altres persones veuen el teu nom d'animal, el nivell i els punts. Si ho desactives, només tu veuràs la teva posició.",
+    "saved": "Desat.",
+    "error": "No s'ha pogut desar. Torna-ho a provar.",
+    "deviceNote": "Les preferències s'apliquen a aquest navegador i a qualsevol altre des d'on hagis confirmat el mateix correu.",
+    "seeRanking": "Mira la classificació"
   }
 }

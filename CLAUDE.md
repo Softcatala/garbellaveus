@@ -147,7 +147,7 @@ From HuggingFace (via Parquet/API):
 
 ## Backend Data Model
 
-Three tables (SQLite via TypeORM, `synchronize: true` — schema follows the
+Main tables (SQLite via TypeORM, `synchronize: true` — schema follows the
 entities in `apps/backend/src/domain/`):
 
 - **clips** — one row per dataset clip (`clip_id` primary key). `POST /clips`
@@ -221,6 +221,50 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
   `SMTP_HOST/PORT/SECURITY/USER/PASSWORD`, `EMAIL_FROM_ADDRESS/NAME`. With
   `SMTP_HOST` empty, emails are written to the log instead of sent.
 
+## Rankings and levels (anonymous gamification)
+
+Public page `/classificacio` plus a progress strip on the evaluate page.
+Code: `service/scoring.ts` (pure rules), `service/ranking.service.ts`,
+`service/player-names.ts`, `service/shadowban.service.ts`,
+`inbound/ranking.controller.ts`, `domain/player-profile.entity.ts`.
+
+- **Players**: only browser-UUID usernames count (`isPlayerUsername`), so
+  script voters (`lid-*`, `derivat-de-poblacio`, …) never rank. UUIDs linked
+  through a confirmed email (`email_uuid_links`, transitively) are one player.
+- **Anonymity**: each UUID gets a stored random alias (native animal +
+  agreeing adjective, every word checked in DIEC2), held in `player_profiles`.
+  Public responses carry aliases, levels, points and ranks only: never a
+  UUID, an email or a subscription id. The admin endpoints use aliases too.
+  Players can opt out (`hidden_from_ranking`); they still see their own place.
+  The alias can never be changed or chosen, so no real names or other
+  personal data end up in rankings.
+- **Preferences** (`/preferencies`, stored per player in `player_profiles`,
+  applied to all linked browsers): appear in the public ranking, and show
+  gamification at all (`gamification_disabled` hides the strip, the header
+  link and the ranking page; future gamified reminder emails must honour it).
+- **Announcement**: evaluators whose first vote is over 24 h older than their
+  profile (i.e. who voted before rankings existed) get a one-off banner with
+  "Entesos" and "Prefereixo no veure-ho" (turns gamification off and hides
+  them from the ranking). Dismissal is remembered in localStorage
+  (`catvoice:gamification-announcement`).
+- **Points** (recomputed from the votes on every request, so they change as
+  others vote): 1 per clip+dimension answered (vote or irrelevance flag), 3
+  for a transcription correction (−1 on the shown text and +1 on a `human`
+  transcription). Each vote that other players also judged: +1 if it agrees
+  with their net opinion, −2 if not. Never below 0. Weekly points count votes
+  since Monday 00:00 Europe/Madrid. Level n needs `5·n·(n−1)` points.
+- **Quality and shadowban**: a player with ≥20 judged votes and <60%
+  agreement is a suspect (`GET /ranking/admin/quality`, gauge
+  `catvoice_players{state="suspect"}`). Banning is manual, by alias
+  (`POST /ranking/admin/shadowban`). A shadowbanned player's votes stop
+  counting in vote summaries, best-transcription choice, golden counts,
+  stats, the two-flag irrelevance rule and other players' agreement checks,
+  and they vanish from public boards, but their own view looks unchanged.
+  Banning also restores clips that were only irrelevant because of their flags.
+- **Overlap**: `ClipService.nextForEvaluation` serves `OVERLAP_SHARE` (25%)
+  of clips from those that 1–2 other players already answered in that
+  dimension (`sharedClip`), so votes reach consensus and can be compared.
+
 ## API Reference
 
 | Method | Path | Notes |
@@ -245,6 +289,11 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
 | `POST` | `/subscriptions/confirm` | `{token}` — creates the subscription + uuid link (idempotent) |
 | `POST` | `/subscriptions/unsubscribe` | `{token}` in body or `?token=` (RFC 8058 one-click) — deletes the address and its links |
 | `GET` | `/subscriptions/reminder-effectiveness` 🔑 | Aggregate counts (never an address/username) joining the whole subscription/vote history: confirmed subscribers, how many were ever reminded, and of those, how many voted again since vs. not — an instant historical answer alongside `catvoice_reminder_outcomes_total`'s forward-looking per-reminder timeline. Also `neverRemindedCadence`: how often the never-reminded (no nudge needed) vote on their own — median votes/week among those with at least 2 votes spanning a full day, plus how many don't have enough history for a rate |
+| `GET` | `/ranking?username=` | Weekly and all-time boards (top 10 plus the caller's neighbours) and the caller's alias, level, rank and gap to the next player. Aliases only |
+| `GET` | `/ranking/preferences?username=` | `{alias, gamificationEnabled, hiddenFromRanking, returning}` |
+| `POST` | `/ranking/preferences` | `{username, gamificationEnabled?, hiddenFromRanking?}` — the alias is not settable |
+| `GET` | `/ranking/admin/quality` 🔑 | Every player's agreement with other players, likeliest random voters first. Aliases only |
+| `POST` | `/ranking/admin/shadowban` 🔑 | `{alias, banned, reason?}` — shadowban or reinstate the player behind an alias |
 
 🔑 = requires an `X-Api-Key` header matching the backend's `API_KEY` env var
 (`ApiKeyGuard`, `apps/backend/src/inbound/api-key.guard.ts`). This only covers

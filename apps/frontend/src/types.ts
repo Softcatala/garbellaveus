@@ -82,3 +82,42 @@ export const IRRELEVANT_REASONS = [
 ] as const;
 
 export type IrrelevantReason = (typeof IRRELEVANT_REASONS)[number];
+
+// Anonymous rankings (GET /ranking). Aliases only, never a UUID.
+export interface RankingRow {
+  rank: number;
+  position: number;
+  alias: string;
+  level: number;
+  points: number;
+  me: boolean;
+}
+
+export interface RankingMe {
+  alias: string;
+  level: number;
+  points: number;
+  levelStart: number;
+  nextLevelAt: number;
+  rank: number;
+  total: number;
+  weeklyPoints: number;
+  weeklyRank: number | null;
+  weeklyTotal: number;
+  hidden: boolean;
+  ahead: { alias: string; gap: number } | null;
+}
+
+export interface RankingView {
+  me: RankingMe | null;
+  allTime: RankingRow[];
+  weekly: RankingRow[];
+  weekStartsAt: string;
+}
+
+export interface PlayerPreferences {
+  alias: string | null;
+  gamificationEnabled: boolean;
+  hiddenFromRanking: boolean;
+  returning: boolean;
+}

@@ -8,12 +8,15 @@ import { Vote } from './domain/vote.entity';
 import { IssueReport } from './domain/issue-report.entity';
 import { EmailSubscription } from './domain/email-subscription.entity';
 import { EmailUuidLink } from './domain/email-uuid-link.entity';
+import { PlayerProfile } from './domain/player-profile.entity';
 import { ClipService } from './service/clip.service';
 import { TranscriptionService } from './service/transcription.service';
 import { VoteService } from './service/vote.service';
 import { IssueReportService } from './service/issue-report.service';
 import { SubscriptionService } from './service/subscription.service';
 import { ReminderService } from './service/reminder.service';
+import { RankingService } from './service/ranking.service';
+import { ShadowbanService } from './service/shadowban.service';
 import { EmailService } from './email/email.service';
 import { AudioProxyService } from './outbound/audio-proxy.service';
 import { ClipController } from './inbound/clip.controller';
@@ -23,6 +26,7 @@ import { EvaluateController } from './inbound/evaluate.controller';
 import { AudioController } from './inbound/audio.controller';
 import { IssueReportController } from './inbound/issue-report.controller';
 import { SubscriptionController } from './inbound/subscription.controller';
+import { RankingController } from './inbound/ranking.controller';
 import { MetricsController } from './observability/metrics.controller';
 import { MetricsService } from './observability/metrics.service';
 import { HttpMetricsMiddleware } from './observability/http-metrics.middleware';
@@ -31,7 +35,7 @@ import { HttpMetricsMiddleware } from './observability/http-metrics.middleware';
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: '.env' }),
     TypeOrmModule.forRoot(getDatabaseConfig()),
-    TypeOrmModule.forFeature([Clip, Transcription, Vote, IssueReport, EmailSubscription, EmailUuidLink]),
+    TypeOrmModule.forFeature([Clip, Transcription, Vote, IssueReport, EmailSubscription, EmailUuidLink, PlayerProfile]),
   ],
   controllers: [
     ClipController,
@@ -41,6 +45,7 @@ import { HttpMetricsMiddleware } from './observability/http-metrics.middleware';
     AudioController,
     IssueReportController,
     SubscriptionController,
+    RankingController,
     MetricsController,
   ],
   providers: [
@@ -50,6 +55,8 @@ import { HttpMetricsMiddleware } from './observability/http-metrics.middleware';
     IssueReportService,
     SubscriptionService,
     ReminderService,
+    RankingService,
+    ShadowbanService,
     EmailService,
     AudioProxyService,
     MetricsService,

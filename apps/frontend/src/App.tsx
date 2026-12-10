@@ -9,6 +9,10 @@ import { GuidelinesPage } from './pages/GuidelinesPage';
 import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
 import { UnsubscribeEmailPage } from './pages/UnsubscribeEmailPage';
 import { FlagsPage } from './pages/FlagsPage';
+import { RankingPage } from './pages/RankingPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { GamificationAnnouncement } from './components/GamificationAnnouncement';
+import { PlayerPrefsProvider } from './playerPrefs';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { ROUTES, LEGACY_ROUTES } from './routes';
@@ -28,14 +32,18 @@ function App() {
 
   return (
     <BrowserRouter>
+      <PlayerPrefsProvider username={username}>
       <div className="min-h-screen bg-gray-50 flex flex-col">
         <Header />
+        <GamificationAnnouncement />
         <div className="flex-1">
           <Routes>
             <Route path={ROUTES.home} element={<HomePage />} />
             <Route path={ROUTES.list} element={<ListPage />} />
             <Route path={ROUTES.evaluate} element={<EvaluatePage username={username} />} />
             <Route path={ROUTES.clip(':id')} element={<ClipDetailPage />} />
+            <Route path={ROUTES.ranking} element={<RankingPage username={username} />} />
+            <Route path={ROUTES.settings} element={<SettingsPage />} />
             <Route path={ROUTES.about} element={<AboutPage />} />
             <Route path={ROUTES.guidelines} element={<GuidelinesPage />} />
             <Route path={ROUTES.confirmEmail} element={<ConfirmEmailPage />} />
@@ -50,6 +58,7 @@ function App() {
         </div>
         <Footer />
       </div>
+      </PlayerPrefsProvider>
     </BrowserRouter>
   );
 }

@@ -126,6 +126,13 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  readonly players = new client.Gauge({
+    name: 'catvoice_players',
+    help: 'Ranked players (anonymous UUIDs grouped by confirmed email), by state, as of the last ranking calculation',
+    labelNames: ['state'], // total | active_week | hidden | suspect | shadowbanned
+    registers: [this.registry],
+  });
+
   constructor() {
     client.collectDefaultMetrics({ register: this.registry });
   }

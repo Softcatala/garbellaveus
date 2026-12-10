@@ -1,3 +1,5 @@
+import { PlayerProfile } from '../domain/player-profile.entity';
+import { ShadowbanService } from './shadowban.service';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -20,12 +22,12 @@ describe('ClipService', () => {
         TypeOrmModule.forRoot({
           type: 'sqlite',
           database: ':memory:',
-          entities: [Clip, Transcription, Vote, IssueReport],
+          entities: [Clip, Transcription, Vote, IssueReport, PlayerProfile],
           synchronize: true,
         }),
-        TypeOrmModule.forFeature([Clip, Transcription, Vote, IssueReport]),
+        TypeOrmModule.forFeature([Clip, Transcription, Vote, IssueReport, PlayerProfile]),
       ],
-      providers: [ClipService, MetricsService],
+      providers: [ShadowbanService, ClipService, MetricsService],
     }).compile();
 
     service = module.get(ClipService);

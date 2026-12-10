@@ -1,4 +1,4 @@
-import type { ClipWithBest, Transcription, Vote, VoteSummary } from './types';
+import type { ClipWithBest, PlayerPreferences, RankingView, Transcription, Vote, VoteSummary } from './types';
 
 const BASE = import.meta.env.VITE_API_BASE_URL
   ? import.meta.env.VITE_API_BASE_URL
@@ -17,6 +17,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getRanking: (username: string) => request<RankingView>(`/ranking?username=${encodeURIComponent(username)}`),
+
+  getPreferences: (username: string) =>
+    request<PlayerPreferences>(`/ranking/preferences?username=${encodeURIComponent(username)}`),
+
+  setPreferences: (username: string, changes: Partial<Pick<PlayerPreferences, 'gamificationEnabled' | 'hiddenFromRanking'>>) =>
+    request<PlayerPreferences>('/ranking/preferences', { method: 'POST', body: JSON.stringify({ username, ...changes }) }),
+
   listClips: (search: string, page: number, limit = 20) =>
     request<{ items: ClipWithBest[]; total: number; totalCapped: boolean }>(
       `/clips?search=${encodeURIComponent(search)}&page=${page}&limit=${limit}`,

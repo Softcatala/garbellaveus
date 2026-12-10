@@ -1,3 +1,5 @@
+import { PlayerProfile } from '../domain/player-profile.entity';
+import { ShadowbanService } from './shadowban.service';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,12 +25,12 @@ describe('VoteService', () => {
           // otherwise TypeORM's metadata build fails in a way that
           // @nestjs/typeorm's retry logic reports as a misleading
           // "sqlite3 not installed" error.
-          entities: [Vote, Clip, Transcription],
+          entities: [Vote, Clip, Transcription, PlayerProfile],
           synchronize: true,
         }),
-        TypeOrmModule.forFeature([Vote, Clip, Transcription]),
+        TypeOrmModule.forFeature([Vote, Clip, Transcription, PlayerProfile]),
       ],
-      providers: [VoteService, MetricsService],
+      providers: [ShadowbanService, VoteService, MetricsService],
     }).compile();
 
     service = module.get(VoteService);

@@ -5,6 +5,7 @@ import { Vote } from '../domain/vote.entity';
 import { Clip } from '../domain/clip.entity';
 import { Transcription } from '../domain/transcription.entity';
 import { MetricsService } from '../observability/metrics.service';
+import { ShadowbanService } from './shadowban.service';
 
 export interface VoteSummary {
   dimension: string;
@@ -44,6 +45,7 @@ export class VoteService implements OnModuleInit {
     @InjectRepository(Clip) private readonly clips: Repository<Clip>,
     @InjectRepository(Transcription) private readonly transcriptions: Repository<Transcription>,
     private readonly metrics: MetricsService,
+    private readonly shadowbans: ShadowbanService,
   ) {}
 
   // Prime the catvoice_clips_golden_total gauge from existing data on boot —
@@ -51,6 +53,9 @@ export class VoteService implements OnModuleInit {
   // to cross the threshold again.
   async onModuleInit(): Promise<void> {
     await this.reconcileDuplicateTranscriptionVotes();
+    // Provider init order isn't guaranteed, and the golden count below must
+    // already leave shadowbanned votes out.
+    await this.shadowbans.reload();
 
     const rows = await this.repo
       .createQueryBuilder('v')
@@ -58,6 +63,7 @@ export class VoteService implements OnModuleInit {
       .addSelect('SUM(v.value)', 'net')
       // Same rule as stats(): bulk-imported suggestions don't count as human review.
       .where('v.username NOT IN (:...usernames)', { usernames: SYSTEM_VOTE_USERNAMES })
+      .andWhere(...this.shadowbans.sqlExclusion())
       .groupBy('v.dimension')
       .addGroupBy('v.clip_id')
       .addGroupBy('v.target_id')
@@ -168,7 +174,7 @@ export class VoteService implements OnModuleInit {
     this.metrics.votesCastTotal.inc({ dimension: data.dimension, value: String(data.value) });
     // The gauge only reflects human votes (see SYSTEM_VOTE_USERNAMES), so a system
     // vote can neither create nor change a golden clip.
-    if (!SYSTEM_VOTE_USERNAMES.includes(data.username)) {
+    if (!SYSTEM_VOTE_USERNAMES.includes(data.username) && !this.shadowbans.isBanned(data.username)) {
       await this.updateGoldenGauge(data.clipId, data.dimension, data.targetId, data.value - oldValue);
     }
 
@@ -187,6 +193,7 @@ export class VoteService implements OnModuleInit {
       .createQueryBuilder('v')
       .select('SUM(v.value)', 'net')
       .where('v.username NOT IN (:...usernames)', { usernames: SYSTEM_VOTE_USERNAMES })
+      .andWhere(...this.shadowbans.sqlExclusion())
       .andWhere('v.clip_id = :clipId', { clipId })
       .andWhere('v.dimension = :dimension', { dimension })
       .andWhere(targetId ? 'v.target_id = :targetId' : 'v.target_id IS NULL', { targetId })
@@ -205,8 +212,12 @@ export class VoteService implements OnModuleInit {
     await this.repo.delete({ username });
   }
 
-  async summaryForClip(clipId: string): Promise<VoteSummary[]> {
-    const votes = await this.repo.find({ where: { clipId } });
+  // Shadowbanned votes don't count, except in the summary shown to the banned
+  // person themselves, so their own view still reacts to what they do.
+  async summaryForClip(clipId: string, viewer?: string): Promise<VoteSummary[]> {
+    const votes = (await this.repo.find({ where: { clipId } })).filter(
+      (v) => !this.shadowbans.isBanned(v.username) || v.username === viewer,
+    );
 
     // Group by dimension + targetId
     const map: Record<string, { dimension: string; targetId: string | null; net: number }> = {};
@@ -254,6 +265,7 @@ export class VoteService implements OnModuleInit {
       .addSelect('SUM(v.value)', 'net')
       .addSelect('c.duration', 'duration')
       .where('v.username NOT IN (:...usernames)', { usernames: SYSTEM_VOTE_USERNAMES })
+      .andWhere(...this.shadowbans.sqlExclusion())
       .groupBy('v.dimension')
       .addGroupBy('v.clip_id')
       .addGroupBy('c.duration')

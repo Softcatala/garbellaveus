@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../api';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { TranscriptionGuidelines } from '../components/TranscriptionGuidelines';
+import { PlayerProgress } from '../components/PlayerProgress';
+import { usePlayerPrefs } from '../playerPrefs';
 import { EmailPrompt } from '../components/EmailPrompt';
 import { shouldPrompt } from '../emailPrompt';
 import type { Clip, UniqueTranscription, VoteSummary, Vote } from '../types';
@@ -41,6 +43,7 @@ interface Props {
 
 export function EvaluatePage({ username }: Props) {
   const { t } = useTranslation();
+  const { gamificationOn } = usePlayerPrefs();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentClipId = searchParams.get('clipId');
   // Dimension is sourced from the URL, not its own state — that's what makes the
@@ -565,6 +568,8 @@ export function EvaluatePage({ username }: Props) {
       </div>
 
       {error && <div className="text-red-500 text-sm mb-4 p-3 bg-red-50 rounded-lg">{error}</div>}
+
+      {gamificationOn && <PlayerProgress username={username} refreshKey={state?.clip.clipId} />}
 
       {state && (
         <div className="space-y-6">

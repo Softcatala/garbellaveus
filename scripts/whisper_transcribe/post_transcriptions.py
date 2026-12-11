@@ -29,6 +29,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -41,6 +42,12 @@ from paths import OUTPUT_TSV, ORIGIN, WHISPER_MODEL_ID  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-8s %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("post_transcriptions")
 
+
+
+# X-Api-Key for the backend: writing as a pipeline (a non-'human' transcription
+# origin, or a `derivat-de-poblacio`/`lid-*` vote or flag) needs it. Set from
+# --api-key / $CATVOICE_API_KEY in main().
+API_HEADERS: dict[str, str] = {}
 
 def http_get_json(url: str, timeout: int = 15, retries: int = 3):
     delay = 5
@@ -71,7 +78,7 @@ def http_post_json(url: str, payload: dict, timeout: int = 15, retries: int = 3)
     for attempt in range(1, retries + 1):
         try:
             data = json.dumps(payload).encode()
-            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **API_HEADERS})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read())
         except Exception as e:
@@ -113,10 +120,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", default=None, help=f"TSV to read (default {OUTPUT_TSV})")
     parser.add_argument("--api-url", default="http://localhost:3000")
+    parser.add_argument("--api-key", default=os.environ.get("CATVOICE_API_KEY"),
+                        help="backend API key (X-Api-Key); default $CATVOICE_API_KEY")
     parser.add_argument("--apply", action="store_true", help="actually POST — without this, only reports what would happen")
     parser.add_argument("--concurrency", type=int, default=10)
     parser.add_argument("--limit", type=int, default=0, help="only process the first N rows (testing)")
     args = parser.parse_args()
+    if args.api_key:
+        API_HEADERS["X-Api-Key"] = args.api_key
 
     input_path = Path(args.input) if args.input else OUTPUT_TSV
     if not input_path.exists():

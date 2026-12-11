@@ -51,6 +51,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -77,6 +78,12 @@ CONFIDENCE_RANK = {"high": 2, "medium": 1, "low": 0}
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
+
+
+# X-Api-Key for the backend: writing as a pipeline (a non-'human' transcription
+# origin, or a `derivat-de-poblacio`/`lid-*` vote or flag) needs it. Set from
+# --api-key / $CATVOICE_API_KEY in main().
+API_HEADERS: dict[str, str] = {}
 
 def video_id_from_url(yt_url: str) -> str | None:
     m = re.search(r"[?&]v=([\w-]{11})", yt_url) or re.search(r"youtu\.be/([\w-]{11})", yt_url)
@@ -365,7 +372,7 @@ def http_post_json(url, payload, timeout=15, retries=3):
     for attempt in range(1, retries + 1):
         try:
             data = json.dumps(payload).encode()
-            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **API_HEADERS})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read())
         except Exception as e:
@@ -490,9 +497,13 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--min-confidence", choices=["high", "medium", "low"], default="high")
     parser.add_argument("--api-url", default="http://localhost:3000")
+    parser.add_argument("--api-key", default=os.environ.get("CATVOICE_API_KEY"),
+                        help="backend API key (X-Api-Key); default $CATVOICE_API_KEY")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--concurrency", type=int, default=20, help="parallel requests for --apply (default 20)")
     args = parser.parse_args()
+    if args.api_key:
+        API_HEADERS["X-Api-Key"] = args.api_key
 
     if args.fetch_metadata:
         cmd_fetch_metadata(args)

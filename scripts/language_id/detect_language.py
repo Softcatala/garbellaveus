@@ -30,6 +30,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import random
 import sys
 import urllib.error
@@ -62,6 +63,12 @@ FLAG_REASON = "not_catalan"
 # ---------------------------------------------------------------------------
 # Sampling + scoring
 # ---------------------------------------------------------------------------
+
+
+# X-Api-Key for the backend: writing as a pipeline (a non-'human' transcription
+# origin, or a `derivat-de-poblacio`/`lid-*` vote or flag) needs it. Set from
+# --api-key / $CATVOICE_API_KEY in main().
+API_HEADERS: dict[str, str] = {}
 
 def _fetch_one(row: dict, index: dict[str, dict]) -> tuple[dict, bool, str | None]:
     clip_id = row["clip_id"]
@@ -204,7 +211,7 @@ def http_post(url: str, timeout: int = 15, retries: int = 3) -> dict:
     delay = 5
     for attempt in range(1, retries + 1):
         try:
-            req = urllib.request.Request(url, data=b"", method="POST")
+            req = urllib.request.Request(url, data=b"", method="POST", headers=API_HEADERS)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read())
         except Exception as e:
@@ -273,9 +280,13 @@ def main():
     parser.add_argument("--apply", action="store_true", help="cast votes from detect_sample.tsv (or --input) instead of detecting")
     parser.add_argument("--input", default=None, help="with --apply, TSV to read tier/clip_id from (default detect_sample.tsv)")
     parser.add_argument("--api-url", default="http://localhost:3000")
+    parser.add_argument("--api-key", default=os.environ.get("CATVOICE_API_KEY"),
+                        help="backend API key (X-Api-Key); default $CATVOICE_API_KEY")
     parser.add_argument("--dry-run", action="store_true", help="with --apply, log what would happen without casting votes")
     parser.add_argument("--concurrency", type=int, default=10, help="parallel requests for --apply (default 10)")
     args = parser.parse_args()
+    if args.api_key:
+        API_HEADERS["X-Api-Key"] = args.api_key
 
     if args.apply:
         cmd_apply(args)

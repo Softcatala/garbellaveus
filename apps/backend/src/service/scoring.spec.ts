@@ -2,6 +2,7 @@ import { ADJECTIVES, ANIMALS, aliasFor, pickAlias } from './player-names';
 import {
   ScoredVote,
   buildConsensus,
+  goalProgress,
   isPlayerUsername,
   isSuspect,
   judge,
@@ -150,5 +151,31 @@ describe('aliases', () => {
   it('has no duplicate words', () => {
     expect(new Set(ANIMALS.map((a) => a.name)).size).toBe(ANIMALS.length);
     expect(new Set(ADJECTIVES.map(([m]) => m)).size).toBe(ADJECTIVES.length);
+  });
+});
+
+describe('goalProgress', () => {
+  const days = (counts: Record<string, number>) => Object.entries(counts).flatMap(([d, n]) => Array(n).fill(d));
+  const MON = '2026-12-07';
+
+  it("counts today's and this week's answers", () => {
+    const g = goalProgress(days({ '2026-12-06': 5, '2026-12-07': 4, '2026-12-10': 3 }), '2026-12-10', MON);
+    expect(g).toMatchObject({ today: 3, week: 7 });
+  });
+
+  it('keeps a streak alive while today is still open, and counts today once met', () => {
+    const base = { '2026-12-07': 10, '2026-12-08': 12, '2026-12-09': 10 };
+    expect(goalProgress(days({ ...base, '2026-12-10': 4 }), '2026-12-10', MON).currentStreak).toBe(3);
+    expect(goalProgress(days({ ...base, '2026-12-10': 10 }), '2026-12-10', MON).currentStreak).toBe(4);
+  });
+
+  it('breaks the streak after a missed day and remembers the best one', () => {
+    const g = goalProgress(days({ '2026-12-01': 10, '2026-12-02': 10, '2026-12-03': 10, '2026-12-05': 10, '2026-12-09': 3 }), '2026-12-10', MON);
+    expect(g.currentStreak).toBe(0);
+    expect(g.bestStreak).toBe(3);
+  });
+
+  it('crosses month boundaries', () => {
+    expect(goalProgress(days({ '2026-11-30': 10, '2026-12-01': 10 }), '2026-12-01', '2026-11-30').currentStreak).toBe(2);
   });
 });

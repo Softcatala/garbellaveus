@@ -371,7 +371,7 @@
     "startEvaluating": "Comença a avaluar",
     "emptyWeek": "Aquesta setmana encara no ha contribuït ningú. Pots ser la primera persona!",
     "emptyAllTime": "Encara no hi ha ningú a la classificació.",
-    "howTitle": "Com es compten els punts",
+    "howTitle": "Com funciona",
     "howAnswer": "1 punt per cada tall que avalues o marques com a no vàlid.",
     "howCorrection": "3 punts quan corregeixes una transcripció.",
     "howAgreement": "Quan altres persones han avaluat el mateix tall: +1 si hi coincideixes i −2 si no. Respondre a l'atzar fa perdre punts.",
@@ -415,5 +415,29 @@
     "error": "No s'ha pogut desar. Torna-ho a provar.",
     "deviceNote": "Les preferències s'apliquen a aquest navegador i a qualsevol altre des d'on hagis confirmat el mateix correu.",
     "seeRanking": "Mira la classificació"
+  },
+  "goals": {
+    "title": "Objectius",
+    "today": "Objectiu d'avui",
+    "todayMet": "Objectiu d'avui assolit!",
+    "daily": "Avui",
+    "weekly": "Aquesta setmana",
+    "met": "assolit",
+    "weekShort": "Setmana {{done}}/{{target}}",
+    "streak_one": "🔥 Ratxa d'{{count}} dia",
+    "streak_other": "🔥 Ratxa de {{count}} dies",
+    "days_one": "{{count}} dia",
+    "days_other": "{{count}} dies",
+    "currentStreak": "Ratxa actual",
+    "bestStreak": "Millor ratxa",
+    "dailyDone_one": "Objectiu d'avui assolit! Portes {{count}} dia de ratxa.",
+    "dailyDone_other": "Objectiu d'avui assolit! Portes {{count}} dies de ratxa.",
+    "weeklyDone": "Objectiu de la setmana assolit! Moltes gràcies.",
+    "firstAnswer": "Objectiu d'avui: 10 avaluacions. Comença amb aquest tall!",
+    "streaksTitle": "Ratxes més llargues ara mateix",
+    "streaksHint": "Dies seguits arribant a l'objectiu diari de {{count}} avaluacions.",
+    "howGoals": "Objectius: 10 avaluacions al dia i 30 a la setmana.",
+    "howStreak": "Cada dia que arribes a l'objectiu diari allarga la ratxa. Si un dia no hi arribes, torna a començar.",
+    "weekMet": "Setmana assolida ✓"
   }
 }

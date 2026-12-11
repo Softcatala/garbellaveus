@@ -90,7 +90,7 @@ describe('RankingService', () => {
     expect(view.weekStartsAt).toBe(weekStart(NOW).toISOString());
   });
 
-  it('starts the week on Monday at midnight in Madrid', () => {
+  it('starts the week on Monday at midnight in Barcelona', () => {
     expect(weekStart(NOW).toISOString()).toBe('2026-12-06T23:00:00.000Z');
     expect(weekStart(new Date('2026-07-01T12:00:00Z')).toISOString()).toBe('2026-06-28T22:00:00.000Z');
   });
@@ -168,6 +168,30 @@ describe('RankingService', () => {
 
     await service.setShadowban(alias, false, null);
     expect((await service.view(BOB, NOW)).allTime.map((r) => r.alias)).toContain(alias);
+  });
+
+  it('tracks daily and weekly goals and shows the longest current streaks', async () => {
+    for (let i = 1; i <= 10; i++) {
+      await cast(ALICE, `c${i}`, 1, '2026-12-09T10:00:00.000Z', 'transcription', '1'); // yesterday: goal met
+      await cast(ALICE, `c${i}`, 1, '2026-12-10T09:00:00.000Z', 'dialect', 'central'); // today: goal met
+      await cast(BOB, `c${i}`, 1, '2026-12-10T09:00:00.000Z', 'gender', 'female'); // today only
+    }
+    await cast(CARLA, 'c11', 1, '2026-12-10T09:00:00.000Z'); // active, no streak
+
+    const view = await service.view(CARLA, NOW);
+    expect(view.me!.goals).toEqual({ daily: { done: 1, target: 10 }, weekly: { done: 1, target: 30 }, currentStreak: 0, bestStreak: 0 });
+    expect(view.streaks.map((r) => [r.rank, r.days])).toEqual([[1, 2], [2, 1]]);
+    expect(JSON.stringify(view.streaks)).not.toContain(ALICE);
+
+    const alice = await service.view(ALICE, NOW);
+    expect(alice.me!.goals).toMatchObject({ daily: { done: 10 }, weekly: { done: 20 }, currentStreak: 2, bestStreak: 2 });
+    expect(alice.streaks[0]).toMatchObject({ rank: 1, me: true });
+
+    // An opted-out player's streak isn't shown to others.
+    await service.setPreferences(ALICE, { hiddenFromRanking: true });
+    expect((await service.view(CARLA, NOW)).streaks).toHaveLength(1);
+
+    expect(await service.goalsFor([BOB], NOW)).toMatchObject({ daily: { done: 10 }, currentStreak: 1 });
   });
 
   it('tells returning players apart from brand-new ones', async () => {

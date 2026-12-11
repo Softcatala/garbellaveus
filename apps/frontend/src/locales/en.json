@@ -371,7 +371,7 @@
     "startEvaluating": "Start evaluating",
     "emptyWeek": "Nobody has contributed yet this week. You could be the first!",
     "emptyAllTime": "Nobody is in the ranking yet.",
-    "howTitle": "How points work",
+    "howTitle": "How it works",
     "howAnswer": "1 point for each clip you evaluate or mark as unusable.",
     "howCorrection": "3 points when you correct a transcription.",
     "howAgreement": "When other people evaluated the same clip: +1 if you agree with them, −2 if you don't. Answering at random loses points.",
@@ -415,5 +415,29 @@
     "error": "Couldn't save. Please try again.",
     "deviceNote": "Settings apply to this browser and to any other where you confirmed the same email address.",
     "seeRanking": "See the ranking"
+  },
+  "goals": {
+    "title": "Goals",
+    "today": "Today's goal",
+    "todayMet": "Today's goal reached!",
+    "daily": "Today",
+    "weekly": "This week",
+    "met": "reached",
+    "weekShort": "Week {{done}}/{{target}}",
+    "streak_one": "🔥 {{count}}-day streak",
+    "streak_other": "🔥 {{count}}-day streak",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days",
+    "currentStreak": "Current streak",
+    "bestStreak": "Best streak",
+    "dailyDone_one": "Today's goal reached! You're on a {{count}}-day streak.",
+    "dailyDone_other": "Today's goal reached! You're on a {{count}}-day streak.",
+    "weeklyDone": "This week's goal reached! Thank you.",
+    "firstAnswer": "Today's goal: 10 evaluations. Start with this clip!",
+    "streaksTitle": "Longest streaks right now",
+    "streaksHint": "Days in a row reaching the daily goal of {{count}} evaluations.",
+    "howGoals": "Goals: 10 evaluations a day and 30 a week.",
+    "howStreak": "Each day you reach the daily goal extends your streak. Miss a day and it starts again.",
+    "weekMet": "Week goal reached ✓"
   }
 }

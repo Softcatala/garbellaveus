@@ -1,13 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createTransport } from 'nodemailer';
-import { confirmationEmail, reminderEmail, EmailContent, ClipCard } from './email-templates';
+import { confirmationEmail, goalReminderEmail, reminderEmail, EmailContent, ClipCard } from './email-templates';
 import { MetricsService } from '../observability/metrics.service';
 import { CONFIRM_TTL_HOURS, createConfirmToken, createUnsubscribeToken } from './email-token';
 
 const SMTP_TIMEOUT_MS = 10_000;
 
 export interface OutgoingEmail extends EmailContent {
-  kind: 'confirmation' | 'reminder';
+  kind: 'confirmation' | 'reminder' | 'goal_reminder';
   to: string;
   headers?: Record<string, string>;
 }
@@ -59,6 +59,30 @@ export class EmailService {
     const content = reminderEmail(clips, this.frontendBaseUrl, this.unsubscribeLink(email), card);
     return {
       kind: 'reminder',
+      to: email,
+      ...content,
+      headers: {
+        'List-Unsubscribe': `<${this.oneClickUnsubscribeUrl(email)}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+    };
+  }
+
+  buildGoalReminder(
+    email: string,
+    progress: { done: number; target: number; streak: number },
+    clip?: { clipId: string; text: string },
+  ): OutgoingEmail {
+    const card: ClipCard | undefined = clip && { text: clip.text, link: this.clipLink(clip.clipId) };
+    const content = goalReminderEmail({
+      ...progress,
+      link: `${this.frontendBaseUrl}/avalua?dimension=transcription`,
+      settingsLink: `${this.frontendBaseUrl}/preferencies`,
+      unsubscribeLink: this.unsubscribeLink(email),
+      card,
+    });
+    return {
+      kind: 'goal_reminder',
       to: email,
       ...content,
       headers: {

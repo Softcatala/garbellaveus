@@ -190,7 +190,7 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
   their anonymous username. Every reminder carries the link plus
   `List-Unsubscribe` / `List-Unsubscribe-Post` headers.
 - **Reminders** (`service/reminder.service.ts`, same rules as Arena): in-process
-  scheduler, Mondays 10:00 Europe/Madrid. Remind someone whose last vote (across
+  scheduler, Mondays 10:00 Barcelona time. Remind someone whose last vote (across
   all UUIDs linked to the address) and last reminder are both over 7 days old;
   at most 3 in a row without a new vote. Disabled unless `SMTP_HOST` is set (or
   `REMINDERS_ENABLED=false`). Runs in the backend process rather than a separate
@@ -252,7 +252,7 @@ Code: `service/scoring.ts` (pure rules), `service/ranking.service.ts`,
   for a transcription correction (−1 on the shown text and +1 on a `human`
   transcription). Each vote that other players also judged: +1 if it agrees
   with their net opinion, −2 if not. Never below 0. Weekly points count votes
-  since Monday 00:00 Europe/Madrid. Level n needs `5·n·(n−1)` points.
+  since Monday 00:00 Barcelona time. Level n needs `5·n·(n−1)` points.
 - **Quality and shadowban**: a player with ≥20 judged votes and <60%
   agreement is a suspect (`GET /ranking/admin/quality`, gauge
   `catvoice_players{state="suspect"}`). Banning is manual, by alias
@@ -261,6 +261,19 @@ Code: `service/scoring.ts` (pure rules), `service/ranking.service.ts`,
   stats, the two-flag irrelevance rule and other players' agreement checks,
   and they vanish from public boards, but their own view looks unchanged.
   Banning also restores clips that were only irrelevant because of their flags.
+- **Goals and streaks** (`scoring.ts` `DAILY_GOAL` = 10, `WEEKLY_GOAL` = 30,
+  counted in answers, not points, on Barcelona calendar days): the
+  evaluate page's strip shows today's goal (quick daily reward) with streak,
+  weekly progress and rank; the ranking page shows both goals, current/best
+  streak and the longest current streaks (public players only). A streak is
+  consecutive days meeting the daily goal; today only breaks it once over.
+- **Friday goal reminder** (`ReminderService.sendGoalReminders`, Fridays 10:00
+  Barcelona time, two days before the week ends): to subscribers who answered
+  something in the last 14 days, haven't met the weekly goal, have
+  gamification on, and got neither a goal reminder in the last 6 days nor a
+  Monday reminder in the last 4. Scored once its week is over in
+  `catvoice_goal_reminder_outcomes_total{outcome}` (goal_met | returned |
+  no_return); emails count as `catvoice_emails_total{kind="goal_reminder"}`.
 - **Overlap**: `ClipService.nextForEvaluation` serves `OVERLAP_SHARE` (25%)
   of clips from those that 1–2 other players already answered in that
   dimension (`sharedClip`), so votes reach consensus and can be compared.
@@ -289,7 +302,7 @@ Code: `service/scoring.ts` (pure rules), `service/ranking.service.ts`,
 | `POST` | `/subscriptions/confirm` | `{token}` — creates the subscription + uuid link (idempotent) |
 | `POST` | `/subscriptions/unsubscribe` | `{token}` in body or `?token=` (RFC 8058 one-click) — deletes the address and its links |
 | `GET` | `/subscriptions/reminder-effectiveness` 🔑 | Aggregate counts (never an address/username) joining the whole subscription/vote history: confirmed subscribers, how many were ever reminded, and of those, how many voted again since vs. not — an instant historical answer alongside `catvoice_reminder_outcomes_total`'s forward-looking per-reminder timeline. Also `neverRemindedCadence`: how often the never-reminded (no nudge needed) vote on their own — median votes/week among those with at least 2 votes spanning a full day, plus how many don't have enough history for a rate |
-| `GET` | `/ranking?username=` | Weekly and all-time boards (top 10 plus the caller's neighbours) and the caller's alias, level, rank and gap to the next player. Aliases only |
+| `GET` | `/ranking?username=` | Weekly and all-time boards (top 10 plus the caller's neighbours), longest current streaks, and the caller's alias, level, rank, gap to the next player and goals/streaks. Aliases only |
 | `GET` | `/ranking/preferences?username=` | `{alias, gamificationEnabled, hiddenFromRanking, returning}` |
 | `POST` | `/ranking/preferences` | `{username, gamificationEnabled?, hiddenFromRanking?}` — the alias is not settable |
 | `GET` | `/ranking/admin/quality` 🔑 | Every player's agreement with other players, likeliest random voters first. Aliases only |

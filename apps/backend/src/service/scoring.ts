@@ -7,6 +7,12 @@
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isPlayerUsername = (username: string) => UUID_PATTERN.test(username);
 
+// Goals: answers (clips answered in a dimension), not points, so they reward
+// showing up rather than agreement. The weekly goal is deliberately smaller than
+// seven daily goals: three good days are enough.
+export const DAILY_GOAL = 10;
+export const WEEKLY_GOAL = 30;
+
 // Points
 export const POINTS_PER_ANSWER = 1; // one per clip and dimension answered (vote or irrelevance flag)
 export const POINTS_PER_CORRECTION = 3; // a transcription rejected and replaced with the evaluator's own text
@@ -91,6 +97,8 @@ export function judge(vote: ScoredVote, consensus: Consensus, counted: boolean):
 }
 
 export interface PlayerScore {
+  // When each answer was given (its earliest vote), for goals and streaks.
+  answeredAt: string[];
   points: number;
   weeklyPoints: number;
   answers: number;
@@ -120,6 +128,7 @@ export function scorePlayer(
     if (at && at >= weekStartIso) weeklyPoints += amount;
   };
 
+  const answeredAt: string[] = [];
   const answers = new Map<string, ScoredVote[]>();
   for (const v of votes) {
     const k = `${v.clipId}|${v.dimension}`;
@@ -135,6 +144,7 @@ export function scorePlayer(
       group.some((v) => v.value < 0) &&
       group.some((v) => v.value > 0 && v.targetId !== null && humanTranscriptionIds.has(v.targetId));
     add(isCorrection ? POINTS_PER_CORRECTION : POINTS_PER_ANSWER, first);
+    if (first) answeredAt.push(first);
 
     for (const v of group) {
       const verdict = judge(v, consensus, counted);
@@ -149,8 +159,42 @@ export function scorePlayer(
     }
   }
 
-  return { points: Math.max(0, points), weeklyPoints: Math.max(0, weeklyPoints), answers: answers.size, judged, agreed, lastVoteAt };
+  return { answeredAt, points: Math.max(0, points), weeklyPoints: Math.max(0, weeklyPoints), answers: answers.size, judged, agreed, lastVoteAt };
 }
 
 export const isSuspect = (s: Pick<PlayerScore, 'judged' | 'agreed'>) =>
   s.judged >= SUSPECT_MIN_JUDGED && s.agreed / s.judged < SUSPECT_MAX_AGREEMENT;
+
+export interface GoalProgress {
+  today: number;
+  week: number;
+  // Consecutive days with the daily goal met, up to today (or up to yesterday
+  // while today's goal is still open: a day only breaks a streak once it's over).
+  currentStreak: number;
+  bestStreak: number;
+}
+
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+// `days` holds one local calendar day (YYYY-MM-DD) per answer.
+export function goalProgress(days: readonly string[], today: string, weekStartDay: string): GoalProgress {
+  const perDay = new Map<string, number>();
+  for (const d of days) perDay.set(d, (perDay.get(d) ?? 0) + 1);
+  const met = (d: string) => (perDay.get(d) ?? 0) >= DAILY_GOAL;
+
+  let week = 0;
+  for (const [d, n] of perDay) if (d >= weekStartDay && d <= today) week += n;
+
+  let currentStreak = 0;
+  for (let d = met(today) ? today : addDays(today, -1); met(d); d = addDays(d, -1)) currentStreak++;
+
+  let bestStreak = 0;
+  for (const d of [...perDay.keys()].filter(met).sort()) {
+    if (met(addDays(d, -1))) continue; // not the start of a run
+    let run = 0;
+    for (let x = d; met(x); x = addDays(x, 1)) run++;
+    bestStreak = Math.max(bestStreak, run);
+  }
+
+  return { today: perDay.get(today) ?? 0, week, currentStreak, bestStreak };
+}

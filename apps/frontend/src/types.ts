@@ -106,12 +106,28 @@ export interface RankingMe {
   weeklyTotal: number;
   hidden: boolean;
   ahead: { alias: string; gap: number } | null;
+  goals: Goals;
+}
+
+export interface Goals {
+  daily: { done: number; target: number };
+  weekly: { done: number; target: number };
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface StreakRow {
+  rank: number;
+  alias: string;
+  days: number;
+  me: boolean;
 }
 
 export interface RankingView {
   me: RankingMe | null;
   allTime: RankingRow[];
   weekly: RankingRow[];
+  streaks: StreakRow[];
   weekStartsAt: string;
 }
 

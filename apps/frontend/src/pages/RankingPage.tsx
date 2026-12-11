@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { api } from '../api';
 import type { RankingRow, RankingView } from '../types';
 import { ROUTES } from '../routes';
-import { LevelBar } from '../components/PlayerProgress';
+import { GoalBar, LevelBar } from '../components/PlayerProgress';
 import { usePlayerPrefs } from '../playerPrefs';
 
 interface Props {
@@ -138,6 +138,37 @@ export function RankingPage({ username }: Props) {
             </div>
           </div>
 
+          <div className="border-t border-gray-100 pt-4 space-y-3">
+            <h2 className="text-xs uppercase tracking-wide text-gray-400">{t('goals.title')}</h2>
+            {([
+              ['today', me.goals.daily],
+              ['thisWeek', me.goals.weekly],
+            ] as const).map(([key, g]) => (
+              <div key={key}>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className={g.done >= g.target ? 'text-green-700 font-medium' : 'text-gray-700'}>
+                    {t(key === 'today' ? 'goals.daily' : 'goals.weekly')}
+                    {g.done >= g.target && ` · ${t('goals.met')}`}
+                  </span>
+                  <span className="tabular-nums text-gray-600">
+                    {g.done} / {g.target}
+                  </span>
+                </div>
+                <GoalBar done={g.done} target={g.target} label={t(key === 'today' ? 'goals.daily' : 'goals.weekly')} />
+              </div>
+            ))}
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="rounded-xl bg-gray-50 p-3">
+                <div className="text-xs text-gray-500">{t('goals.currentStreak')}</div>
+                <div className="font-semibold text-gray-800 tabular-nums">{t('goals.days', { count: me.goals.currentStreak })}</div>
+              </div>
+              <div className="rounded-xl bg-gray-50 p-3">
+                <div className="text-xs text-gray-500">{t('goals.bestStreak')}</div>
+                <div className="font-semibold text-gray-800 tabular-nums">{t('goals.days', { count: me.goals.bestStreak })}</div>
+              </div>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="rounded-xl bg-gray-50 p-3">
               <div className="text-xs text-gray-500">{t('ranking.thisWeek')}</div>
@@ -158,6 +189,30 @@ export function RankingPage({ username }: Props) {
           )}
           {me.ahead && <p className="text-sm text-gray-700">{t('ranking.ahead', { count: me.ahead.gap, alias: me.ahead.alias })}</p>}
           {me.hidden && <p className="text-xs text-gray-500">{t('ranking.hiddenNote')}</p>}
+        </section>
+      )}
+
+      {view && view.streaks.length > 0 && (
+        <section className="bg-white rounded-2xl border border-gray-200 p-5" aria-labelledby="streaks-title">
+          <h2 id="streaks-title" className="font-semibold text-gray-800">{t('goals.streaksTitle')}</h2>
+          <p className="text-sm text-gray-500 mb-3">{t('goals.streaksHint', { count: me?.goals.daily.target ?? 10 })}</p>
+          <ol className="space-y-1">
+            {view.streaks.map((row) => (
+              <li
+                key={`${row.rank}-${row.alias}`}
+                className={`flex items-center gap-3 px-3 py-2 rounded-lg ${row.me ? 'bg-brand-100' : ''}`}
+                aria-current={row.me ? 'true' : undefined}
+              >
+                <span className="w-6 text-right font-semibold text-gray-500 tabular-nums">{row.rank}</span>
+                <span className={`flex-1 min-w-0 truncate ${row.me ? 'font-semibold text-gray-900' : 'text-gray-800'}`}>
+                  {row.rank === 1 && <span aria-hidden="true">🔥 </span>}
+                  {row.alias}
+                  {row.me && <span className="ml-2 text-xs font-normal text-brand-700">{t('ranking.you')}</span>}
+                </span>
+                <span className="shrink-0 text-sm text-gray-700 tabular-nums">{t('goals.days', { count: row.days })}</span>
+              </li>
+            ))}
+          </ol>
         </section>
       )}
 
@@ -188,6 +243,8 @@ export function RankingPage({ username }: Props) {
       <section className="text-sm text-gray-600 space-y-2">
         <h2 className="font-semibold text-gray-800">{t('ranking.howTitle')}</h2>
         <ul className="list-disc pl-5 space-y-1">
+          <li>{t('goals.howGoals')}</li>
+          <li>{t('goals.howStreak')}</li>
           <li>{t('ranking.howAnswer')}</li>
           <li>{t('ranking.howCorrection')}</li>
           <li>{t('ranking.howAgreement')}</li>

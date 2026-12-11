@@ -11,24 +11,46 @@ interface Props {
   refreshKey: string | undefined;
 }
 
-export function LevelBar({ me }: { me: RankingMe }) {
-  const span = me.nextLevelAt - me.levelStart;
-  const pct = span > 0 ? Math.min(100, Math.max(0, ((me.points - me.levelStart) / span) * 100)) : 100;
+export function GoalBar({ done, target, label }: { done: number; target: number; label: string }) {
+  const pct = target > 0 ? Math.min(100, (done / target) * 100) : 100;
+  const complete = done >= target;
   return (
-    <div className="h-2 rounded-full bg-gray-100 overflow-hidden" role="presentation">
-      <div className="h-full rounded-full bg-brand-500 transition-all duration-500" style={{ width: `${pct}%` }} />
+    <div
+      className="h-2 rounded-full bg-gray-100 overflow-hidden"
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={target}
+      aria-valuenow={Math.min(done, target)}
+    >
+      <div
+        className={`h-full rounded-full transition-all duration-500 ${complete ? 'bg-green-600' : 'bg-brand-500'}`}
+        style={{ width: `${pct}%` }}
+      />
     </div>
   );
 }
 
-// Compact strip above the clip: alias, level, progress to the next level and
-// rank, refreshed after every answer. Announces a level-up for a few seconds.
+export function LevelBar({ me }: { me: RankingMe }) {
+  const { t } = useTranslation();
+  return (
+    <GoalBar
+      done={me.points - me.levelStart}
+      target={me.nextLevelAt - me.levelStart}
+      label={t('ranking.toNextLevel', { points: me.points, next: me.nextLevelAt, level: me.level + 1 })}
+    />
+  );
+}
+
+// Strip above the clip: today's goal (a quick, daily reward), with the streak,
+// the weekly goal and the rank underneath. Refreshed after every answer, and
+// it celebrates the moment a goal is reached.
 export function PlayerProgress({ username, refreshKey }: Props) {
   const { t } = useTranslation();
   const [me, setMe] = useState<RankingMe | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [levelUp, setLevelUp] = useState<number | null>(null);
-  const lastLevel = useRef<number | null>(null);
+  const [celebration, setCelebration] = useState<string | null>(null);
+  const last = useRef<RankingMe | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,11 +59,20 @@ export function PlayerProgress({ username, refreshKey }: Props) {
       .then((view) => {
         if (cancelled) return;
         const next = view.me;
-        if (next && lastLevel.current !== null && next.level > lastLevel.current) {
-          setLevelUp(next.level);
-          setTimeout(() => setLevelUp(null), 5000);
+        const prev = last.current;
+        if (next && prev) {
+          const crossed = (before: number, after: number, target: number) => before < target && after >= target;
+          let message: string | null = null;
+          if (crossed(prev.goals.weekly.done, next.goals.weekly.done, next.goals.weekly.target)) message = t('goals.weeklyDone');
+          else if (crossed(prev.goals.daily.done, next.goals.daily.done, next.goals.daily.target))
+            message = t('goals.dailyDone', { count: next.goals.currentStreak });
+          else if (next.level > prev.level) message = t('ranking.strip.levelUp', { level: next.level });
+          if (message) {
+            setCelebration(message);
+            setTimeout(() => setCelebration(null), 5000);
+          }
         }
-        lastLevel.current = next?.level ?? null;
+        last.current = next;
         setMe(next);
         setLoaded(true);
       })
@@ -51,14 +82,14 @@ export function PlayerProgress({ username, refreshKey }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [username, refreshKey]);
+  }, [username, refreshKey, t]);
 
   if (!loaded) return null;
 
   if (!me) {
     return (
       <p className="text-xs text-gray-500 mb-4">
-        {t('ranking.strip.firstAnswer')}{' '}
+        {t('goals.firstAnswer')}{' '}
         <Link to={ROUTES.ranking} className="text-brand-600 hover:underline">
           {t('ranking.strip.seeRanking')}
         </Link>
@@ -66,11 +97,19 @@ export function PlayerProgress({ username, refreshKey }: Props) {
     );
   }
 
+  const { daily, weekly, currentStreak } = me.goals;
+  const dailyMet = daily.done >= daily.target;
+  const details = [
+    currentStreak > 0 ? t('goals.streak', { count: currentStreak }) : null,
+    weekly.done >= weekly.target ? t('goals.weekMet') : t('goals.weekShort', { done: weekly.done, target: weekly.target }),
+    me.weeklyRank === 1 && me.weeklyTotal > 1 ? t('ranking.strip.topThisWeek') : t('ranking.rankOf', { rank: me.rank, total: me.total }),
+  ].filter(Boolean);
+
   return (
     <div className="mb-4 space-y-2">
-      {levelUp && (
-        <div className="text-sm text-center font-semibold text-brand-700 bg-brand-100 rounded-xl py-2" role="status">
-          {t('ranking.strip.levelUp', { level: levelUp })}
+      {celebration && (
+        <div className="text-sm text-center font-semibold text-green-800 bg-green-100 rounded-xl py-2" role="status">
+          {celebration}
         </div>
       )}
       <Link
@@ -79,28 +118,15 @@ export function PlayerProgress({ username, refreshKey }: Props) {
         title={t('ranking.strip.title')}
       >
         <div className="flex items-baseline justify-between gap-3 mb-1.5 text-sm">
-          <span className="min-w-0 truncate">
-            <span className="font-semibold text-gray-800">{me.alias}</span>
-            <span className="text-gray-400"> · </span>
-            <span className="text-gray-600">{t('ranking.level', { level: me.level })}</span>
+          <span className={`font-semibold ${dailyMet ? 'text-green-700' : 'text-gray-800'}`}>
+            {dailyMet ? t('goals.todayMet') : t('goals.today')}
           </span>
           <span className="shrink-0 text-gray-600 tabular-nums">
-            {me.weeklyRank === 1 && me.weeklyTotal > 1
-              ? t('ranking.strip.topThisWeek')
-              : t('ranking.rankOf', { rank: me.rank, total: me.total })}
+            {daily.done} / {daily.target}
           </span>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex-1">
-            <LevelBar me={me} />
-          </div>
-          <span
-            className="shrink-0 text-xs text-gray-500 tabular-nums"
-            title={t('ranking.toNextLevel', { points: me.points, next: me.nextLevelAt, level: me.level + 1 })}
-          >
-            {me.points} / {me.nextLevelAt}
-          </span>
-        </div>
+        <GoalBar done={daily.done} target={daily.target} label={t('goals.today')} />
+        <div className="mt-1.5 text-xs text-gray-500 tabular-nums">{details.join(' · ')}</div>
       </Link>
     </div>
   );

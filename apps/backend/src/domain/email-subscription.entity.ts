@@ -33,6 +33,15 @@ export class EmailSubscription {
   @Column({ name: 'reminder_outcome_at', type: 'varchar', nullable: true })
   reminderOutcomeAt: string | null;
 
+  // Friday "weekly goal" reminder (ReminderService.sendGoalReminders), kept
+  // apart from the Monday inactivity reminder above.
+  @Column({ name: 'goal_reminder_sent_at', type: 'varchar', nullable: true })
+  goalReminderSentAt: string | null;
+
+  // The goalReminderSentAt value already scored into catvoice_goal_reminder_outcomes_total.
+  @Column({ name: 'goal_reminder_outcome_at', type: 'varchar', nullable: true })
+  goalReminderOutcomeAt: string | null;
+
   @OneToMany(() => EmailUuidLink, (l) => l.subscription)
   links: EmailUuidLink[];
 }

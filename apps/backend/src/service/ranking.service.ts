@@ -8,10 +8,14 @@ import { PlayerProfile } from '../domain/player-profile.entity';
 import { EmailUuidLink } from '../domain/email-uuid-link.entity';
 import { MetricsService } from '../observability/metrics.service';
 import { ShadowbanService } from './shadowban.service';
-import { madridOffsetMs } from './reminder.service';
+import { barcelonaOffsetMs } from './barcelona-time';
 import { pickAlias } from './player-names';
 import {
+  DAILY_GOAL,
+  GoalProgress,
   PlayerScore,
+  WEEKLY_GOAL,
+  goalProgress,
   ScoredVote,
   buildConsensus,
   isPlayerUsername,
@@ -30,14 +34,36 @@ const USERNAMES_TTL_MS = 60_000;
 const TOP_ROWS = 10;
 const NEIGHBOURS = 2;
 
-// Monday 00:00 Europe/Madrid of the week containing `now`.
+// Monday 00:00 Barcelona time of the week containing `now`.
 export function weekStart(now: Date): Date {
-  const local = new Date(now.getTime() + madridOffsetMs(now));
+  const local = new Date(now.getTime() + barcelonaOffsetMs(now));
   const mondayOffsetDays = (local.getUTCDay() + 6) % 7;
   const wall = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - mondayOffsetDays);
-  let start = new Date(wall - madridOffsetMs(new Date(wall)));
-  start = new Date(wall - madridOffsetMs(start)); // settle across a DST edge
+  let start = new Date(wall - barcelonaOffsetMs(new Date(wall)));
+  start = new Date(wall - barcelonaOffsetMs(start)); // settle across a DST edge
   return start;
+}
+
+// Local calendar day (YYYY-MM-DD) in Barcelona for an instant.
+export function barcelonaDay(instant: Date | string): string {
+  const d = typeof instant === 'string' ? new Date(instant) : instant;
+  return new Date(d.getTime() + barcelonaOffsetMs(d)).toISOString().slice(0, 10);
+}
+
+const TOP_STREAKS = 5;
+
+export interface Goals {
+  daily: { done: number; target: number };
+  weekly: { done: number; target: number };
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface StreakRow {
+  rank: number;
+  alias: string;
+  days: number;
+  me: boolean;
 }
 
 interface Player {
@@ -47,6 +73,7 @@ interface Player {
   shadowbanned: boolean;
   score: PlayerScore;
   level: number;
+  goals: GoalProgress;
 }
 
 export interface RankingRow {
@@ -74,9 +101,12 @@ export interface RankingView {
     hidden: boolean;
     // The closest player above, and how many points it takes to pass them.
     ahead: { alias: string; gap: number } | null;
+    goals: Goals;
   } | null;
   allTime: RankingRow[];
   weekly: RankingRow[];
+  // Longest streaks going right now, longest first.
+  streaks: StreakRow[];
   weekStartsAt: string;
 }
 
@@ -108,6 +138,13 @@ export interface PlayerQuality {
   hidden: boolean;
   lastVoteAt: string | null;
 }
+
+const toGoals = (g: GoalProgress): Goals => ({
+  daily: { done: g.today, target: DAILY_GOAL },
+  weekly: { done: g.week, target: WEEKLY_GOAL },
+  currentStreak: g.currentStreak,
+  bestStreak: g.bestStreak,
+});
 
 @Injectable()
 export class RankingService {
@@ -178,10 +215,34 @@ export class RankingService {
         weeklyTotal: week.list.length,
         hidden: viewer.hidden,
         ahead: above ? { alias: above.alias, gap: above.score.points - viewer.score.points + 1 } : null,
+        goals: toGoals(viewer.goals),
       };
     }
 
-    return { me, allTime: rows('points'), weekly: rows('weeklyPoints'), weekStartsAt: weekStart(now).toISOString() };
+    const streakList = players
+      .filter((p) => p.goals.currentStreak > 0 && ((!p.hidden && !p.shadowbanned) || p === viewer))
+      .sort((a, b) => b.goals.currentStreak - a.goals.currentStreak || a.alias.localeCompare(b.alias, 'ca'));
+    const streaks: StreakRow[] = [];
+    streakList.forEach((p, i) => {
+      const rank = i > 0 && streakList[i - 1].goals.currentStreak === p.goals.currentStreak ? streaks[i - 1].rank : i + 1;
+      streaks.push({ rank, alias: p.alias, days: p.goals.currentStreak, me: p === viewer });
+    });
+
+    return {
+      me,
+      allTime: rows('points'),
+      weekly: rows('weeklyPoints'),
+      streaks: streaks.filter((r, i) => i < TOP_STREAKS || r.me),
+      weekStartsAt: weekStart(now).toISOString(),
+    };
+  }
+
+  // Goal progress for the player behind any of these usernames, for the Friday
+  // goal reminder. Null if they have no answers.
+  async goalsFor(usernames: string[], now = new Date()): Promise<Goals | null> {
+    const players = await this.players(now, usernames[0]);
+    const player = players.find((p) => p.members.some((m) => usernames.includes(m)));
+    return player ? toGoals(player.goals) : null;
   }
 
   async preferences(username: string): Promise<PlayerPreferences> {
@@ -406,6 +467,8 @@ export class RankingService {
     }
 
     const weekStartIso = weekStart(now).toISOString();
+    const today = barcelonaDay(now);
+    const weekStartDay = barcelonaDay(weekStart(now));
     const seen = new Set<string>();
     const players: Player[] = [];
     for (const username of usernames) {
@@ -428,6 +491,7 @@ export class RankingService {
         shadowbanned,
         score,
         level: levelFor(score.points),
+        goals: goalProgress(score.answeredAt.map(barcelonaDay), today, weekStartDay),
       });
     }
 

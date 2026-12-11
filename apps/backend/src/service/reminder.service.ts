@@ -8,34 +8,36 @@ import { MetricsService } from '../observability/metrics.service';
 import { ClipService } from './clip.service';
 import { TranscriptionService } from './transcription.service';
 import { deduplicateTranscriptions } from './unique-transcriptions';
+import { RankingService, weekStart } from './ranking.service';
+import { WEEKLY_GOAL } from './scoring';
+import { barcelonaOffsetMs } from './barcelona-time';
 
 // Same rules as Arena's reminder_service.py: at most one reminder a week, only
 // once the person has been quiet for a week, and at most three in a row without
 // them voting again.
 export const REMINDER_INTERVAL_MS = 7 * 24 * 3_600_000;
 export const MAX_REMINDERS = 3;
-const TIMEZONE = 'Europe/Madrid';
+
+// Friday goal reminder: only for people who answered something in the last two
+// weeks (the Monday reminder handles everyone else), at most once a week, and
+// not within a few days of a Monday reminder.
+export const GOAL_REMINDER_WEEKDAY = 5; // Friday, two days before the week ends
+export const GOAL_REMINDER_ACTIVE_WITHIN_MS = 14 * 24 * 3_600_000;
+export const GOAL_REMINDER_MIN_GAP_MS = 6 * 24 * 3_600_000;
+export const GOAL_REMINDER_AFTER_REMINDER_MS = 4 * 24 * 3_600_000;
 const MAX_CARD_CHARS = 300;
 
-export function madridOffsetMs(instant: Date): number {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', {
-      timeZone: TIMEZONE, hourCycle: 'h23',
-      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
-    }).formatToParts(instant).map((x) => [x.type, Number(x.value)]),
-  );
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(instant.getTime() / 1000) * 1000;
-}
 
-// Next Monday 10:00 Europe/Madrid strictly after `now` (Arena's weekly slot).
-export function nextRun(now: Date): Date {
+// Next `weekday` (0 = Sunday, 1 = Monday…) at 10:00 Barcelona time strictly
+// after `now`. Monday is Arena's weekly reminder slot.
+export function nextRun(now: Date, weekday = 1): Date {
   for (let k = 0; k < 9; k++) {
     const day = new Date(now.getTime() + k * 24 * 3_600_000);
-    const local = new Date(day.getTime() + madridOffsetMs(day));
-    if (local.getUTCDay() !== 1) continue;
+    const local = new Date(day.getTime() + barcelonaOffsetMs(day));
+    if (local.getUTCDay() !== weekday) continue;
     const wall = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), 10);
-    let candidate = new Date(wall - madridOffsetMs(new Date(wall)));
-    candidate = new Date(wall - madridOffsetMs(candidate)); // settle across a DST edge
+    let candidate = new Date(wall - barcelonaOffsetMs(new Date(wall)));
+    candidate = new Date(wall - barcelonaOffsetMs(candidate)); // settle across a DST edge
     if (candidate.getTime() > now.getTime()) return candidate;
   }
   throw new Error('unreachable');
@@ -44,7 +46,7 @@ export function nextRun(now: Date): Date {
 @Injectable()
 export class ReminderService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ReminderService.name);
-  private timer: NodeJS.Timeout | undefined;
+  private timers: NodeJS.Timeout[] = [];
 
   constructor(
     @InjectRepository(EmailSubscription) private readonly subscriptions: Repository<EmailSubscription>,
@@ -53,6 +55,7 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     private readonly clips: ClipService,
     private readonly transcriptions: TranscriptionService,
     private readonly metrics: MetricsService,
+    private readonly ranking: RankingService,
   ) {}
 
   onModuleInit(): void {
@@ -61,23 +64,26 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn('SMTP_HOST not configured; reminders are disabled');
       return;
     }
-    this.schedule();
+    this.schedule('Reminder', 1, () => this.sendDueReminders());
+    this.schedule('Goal reminder', GOAL_REMINDER_WEEKDAY, () => this.sendGoalReminders());
   }
 
   onModuleDestroy(): void {
-    if (this.timer) clearTimeout(this.timer);
+    this.timers.forEach(clearTimeout);
   }
 
-  private schedule(): void {
-    const at = nextRun(new Date());
-    this.logger.log(`Next reminder run: ${at.toISOString()}`);
-    this.timer = setTimeout(() => {
-      this.sendDueReminders()
-        .then((sent) => this.logger.log(`Reminders sent: ${sent}`))
-        .catch((error) => this.logger.error(`Weekly reminder run failed: ${(error as Error).name}`))
-        .finally(() => this.schedule());
+  private schedule(label: string, weekday: number, run: () => Promise<number>): void {
+    const at = nextRun(new Date(), weekday);
+    this.logger.log(`Next ${label.toLowerCase()} run: ${at.toISOString()}`);
+    const timer = setTimeout(() => {
+      this.timers = this.timers.filter((t) => t !== timer);
+      run()
+        .then((sent) => this.logger.log(`${label}s sent: ${sent}`))
+        .catch((error) => this.logger.error(`${label} run failed: ${(error as Error).name}`))
+        .finally(() => this.schedule(label, weekday, run));
     }, at.getTime() - Date.now());
-    this.timer.unref();
+    timer.unref();
+    this.timers.push(timer);
   }
 
   // A clip to show in the email: one none of the address's linked usernames has
@@ -152,5 +158,75 @@ export class ReminderService implements OnModuleInit, OnModuleDestroy {
     const returned = !!lastVote && lastVote > sub.reminderSentAt;
     this.metrics.reminderOutcomesTotal.inc({ outcome: returned ? 'returned' : 'no_return' });
     await this.subscriptions.update(sub.id, { reminderOutcomeAt: sub.reminderSentAt });
+  }
+
+  // Friday: tell recently active subscribers how far they are from this week's
+  // goal. Skipped for anyone who turned rankings and goals off.
+  async sendGoalReminders(now = new Date()): Promise<number> {
+    let sent = 0;
+    const subscriptions = await this.subscriptions.find({ relations: { links: true } });
+    for (const sub of subscriptions) {
+      const usernames = sub.links.map((l) => l.username);
+      if (!usernames.length) continue;
+      await this.scoreGoalReminderOutcome(sub, usernames, now);
+
+      const last = await this.votes
+        .createQueryBuilder('v')
+        .select('MAX(v.created_at)', 'lastVote')
+        .where({ username: In(usernames) })
+        .getRawOne<{ lastVote: string | null }>();
+      const since = (iso: string | null | undefined) => (iso ? now.getTime() - new Date(iso).getTime() : Infinity);
+      if (since(last?.lastVote) > GOAL_REMINDER_ACTIVE_WITHIN_MS) continue;
+      if (since(sub.goalReminderSentAt) < GOAL_REMINDER_MIN_GAP_MS) continue;
+      if (since(sub.reminderSentAt) < GOAL_REMINDER_AFTER_REMINDER_MS) continue;
+
+      const prefs = await this.ranking.preferences(usernames[0]);
+      if (!prefs.gamificationEnabled) continue;
+      const goals = await this.ranking.goalsFor(usernames, now);
+      if (!goals || goals.weekly.done >= goals.weekly.target) continue;
+
+      let accepted = false;
+      try {
+        accepted = await this.email.send(
+          this.email.buildGoalReminder(
+            sub.email,
+            { done: goals.weekly.done, target: goals.weekly.target, streak: goals.currentStreak },
+            (await this.pickClip(usernames)) ?? undefined,
+          ),
+        );
+      } catch (error) {
+        this.logger.error(`Could not send goal reminder: ${(error as Error).name}`);
+      }
+      if (accepted) {
+        await this.subscriptions.update(sub.id, { goalReminderSentAt: now.toISOString() });
+        sent++;
+      }
+    }
+    return sent;
+  }
+
+  // Once the week a goal reminder was sent in is over, records exactly once
+  // whether that week's goal was met, or they at least came back, or neither.
+  private async scoreGoalReminderOutcome(sub: EmailSubscription, usernames: string[], now: Date): Promise<void> {
+    const sentAt = sub.goalReminderSentAt;
+    if (!sentAt || sub.goalReminderOutcomeAt === sentAt) return;
+    const start = weekStart(new Date(sentAt));
+    const end = new Date(start.getTime() + 7 * 24 * 3_600_000);
+    if (now < end) return;
+
+    const answers = await this.votes
+      .createQueryBuilder('v')
+      .select('v.clip_id', 'clipId')
+      .addSelect('v.dimension', 'dimension')
+      .addSelect('MIN(v.created_at)', 'first')
+      .where({ username: In(usernames) })
+      .groupBy('v.clip_id')
+      .addGroupBy('v.dimension')
+      .getRawMany<{ first: string | null }>();
+    const inWeek = answers.filter((a) => a.first && a.first >= start.toISOString() && a.first < end.toISOString());
+    const returned = inWeek.some((a) => a.first! > sentAt);
+    const outcome = inWeek.length >= WEEKLY_GOAL ? 'goal_met' : returned ? 'returned' : 'no_return';
+    this.metrics.goalReminderOutcomesTotal.inc({ outcome });
+    await this.subscriptions.update(sub.id, { goalReminderOutcomeAt: sentAt });
   }
 }

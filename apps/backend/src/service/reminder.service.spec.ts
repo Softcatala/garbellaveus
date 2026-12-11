@@ -1,5 +1,6 @@
 import { PlayerProfile } from '../domain/player-profile.entity';
 import { ShadowbanService } from './shadowban.service';
+import { RankingService } from './ranking.service';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule, getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -25,9 +26,12 @@ describe('ReminderService', () => {
   let links: Repository<EmailUuidLink>;
   let votes: Repository<Vote>;
   let metrics: MetricsService;
+  let ranking: RankingService;
+  let clipsRepo: Repository<Clip>;
   const email = {
     smtpConfigured: true,
     buildReminder: jest.fn((to: string, clips: number) => ({ to, clips })),
+    buildGoalReminder: jest.fn((to: string, progress: { done: number; target: number; streak: number }) => ({ to, progress })),
     send: jest.fn().mockResolvedValue(true),
   };
 
@@ -47,9 +51,9 @@ describe('ReminderService', () => {
           entities: [EmailSubscription, EmailUuidLink, Clip, Transcription, Vote, IssueReport, PlayerProfile],
           synchronize: true,
         }),
-        TypeOrmModule.forFeature([EmailSubscription, EmailUuidLink, Vote, Clip, PlayerProfile]),
+        TypeOrmModule.forFeature([EmailSubscription, EmailUuidLink, Vote, Clip, PlayerProfile, Transcription]),
       ],
-      providers: [ShadowbanService, 
+      providers: [ShadowbanService, RankingService, 
         ReminderService,
         MetricsService,
         { provide: EmailService, useValue: email },
@@ -59,10 +63,12 @@ describe('ReminderService', () => {
     }).compile();
     service = module.get(ReminderService);
     metrics = module.get(MetricsService);
+    ranking = module.get(RankingService);
     subs = module.get(getRepositoryToken(EmailSubscription));
     links = module.get(getRepositoryToken(EmailUuidLink));
     votes = module.get(getRepositoryToken(Vote));
     const clips: Repository<Clip> = module.get(getRepositoryToken(Clip));
+    clipsRepo = clips;
     for (const id of ['c1', 'c2']) await clips.save(clips.create({ clipId: id }));
   });
 
@@ -220,10 +226,75 @@ describe('ReminderService', () => {
       expect(await outcomes()).toEqual({ no_return: 1 });
     });
   });
+
+  describe('Friday goal reminder', () => {
+    const PLAYER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const FRIDAY = new Date('2026-03-06T09:00:00Z'); // week of Mon 2 March
+    const answers = async (n: number, at: string, username = PLAYER) => {
+      for (let i = 0; i < n; i++) {
+        const clipId = `g${i}`;
+        if (!(await clipsRepo.findOneBy({ clipId }))) await clipsRepo.save(clipsRepo.create({ clipId }));
+        await votes.save(votes.create({ clipId, dimension: 'transcription', username, targetId: String(i), value: 1, createdAt: at }));
+      }
+    };
+
+    it('tells a recently active player how far they are from the weekly goal', async () => {
+      await subscriber({ username: PLAYER });
+      await answers(12, '2026-03-04T10:00:00.000Z');
+      expect(await service.sendGoalReminders(FRIDAY)).toBe(1);
+      expect(email.buildGoalReminder).toHaveBeenCalledWith(`${PLAYER}@x.cat`, { done: 12, target: 30, streak: 0 }, undefined);
+      expect((await subs.findOneBy({}))!.goalReminderSentAt).toBe(FRIDAY.toISOString());
+      // Not twice in the same week.
+      expect(await service.sendGoalReminders(new Date('2026-03-06T15:00:00Z'))).toBe(0);
+    });
+
+    it('skips players who met the goal, turned gamification off, or have been away', async () => {
+      await subscriber({ username: PLAYER });
+      await answers(30, '2026-03-03T10:00:00.000Z');
+      expect(await service.sendGoalReminders(FRIDAY)).toBe(0);
+
+      await votes.clear();
+      await answers(5, '2026-03-03T10:00:00.000Z');
+      await ranking.setPreferences(PLAYER, { gamificationEnabled: false });
+      expect(await service.sendGoalReminders(FRIDAY)).toBe(0);
+
+      await ranking.setPreferences(PLAYER, { gamificationEnabled: true });
+      await votes.clear();
+      await answers(5, '2026-02-01T10:00:00.000Z');
+      expect(await service.sendGoalReminders(FRIDAY)).toBe(0);
+    });
+
+    it('never sends to script voters or people with no votes', async () => {
+      await subscriber({ lastVote: ago(DAY) }); // username 'u1' is not a browser UUID
+      expect(await service.sendGoalReminders(FRIDAY)).toBe(0);
+    });
+
+    it('scores each goal reminder once its week is over', async () => {
+      await subscriber({ username: PLAYER });
+      await answers(10, '2026-03-04T10:00:00.000Z');
+      await service.sendGoalReminders(FRIDAY);
+      await votes.save(votes.create({ clipId: 'c2', dimension: 'dialect', username: PLAYER, targetId: 'central', value: 1, createdAt: '2026-03-07T10:00:00.000Z' }));
+
+      const inc = jest.spyOn(metrics.goalReminderOutcomesTotal, 'inc');
+      await service.sendGoalReminders(new Date('2026-03-08T12:00:00Z')); // week not over yet (Sunday)
+      expect(inc).not.toHaveBeenCalled();
+      await service.sendGoalReminders(new Date('2026-03-13T09:00:00Z'));
+      expect(inc).toHaveBeenCalledWith({ outcome: 'returned' });
+      expect(inc).toHaveBeenCalledTimes(1);
+      // That run sent the following week's reminder; it is scored on its own, once.
+      await service.sendGoalReminders(new Date('2026-03-20T09:00:00Z'));
+      await service.sendGoalReminders(new Date('2026-03-20T15:00:00Z'));
+      expect(inc).toHaveBeenCalledTimes(2);
+      expect(inc).toHaveBeenLastCalledWith({ outcome: 'no_return' });
+    });
+  });
 });
 
 describe('nextRun', () => {
-  it('is the next Monday 10:00 Madrid time (CET in winter)', () => {
+  it('can target Friday 10:00 Barcelona time for the goal reminder', () => {
+    expect(nextRun(new Date('2026-03-04T12:00:00Z'), 5).toISOString()).toBe('2026-03-06T09:00:00.000Z');
+  });
+  it('is the next Monday 10:00 Barcelona time (CET in winter)', () => {
     expect(nextRun(new Date('2026-03-04T12:00:00Z')).toISOString()).toBe('2026-03-09T09:00:00.000Z');
   });
   it('is 08:00 UTC in summer (CEST)', () => {

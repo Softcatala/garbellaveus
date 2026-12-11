@@ -110,3 +110,73 @@ export function reminderEmail(clips: number, link: string, unsubscribeLink: stri
     ),
   };
 }
+
+export interface GoalReminderContent {
+  done: number;
+  target: number;
+  streak: number;
+  link: string;
+  settingsLink: string;
+  unsubscribeLink: string;
+  card?: ClipCard;
+}
+
+// Friday nudge, two days before the week closes, for people who were active
+// recently but haven't reached the weekly goal yet.
+export function goalReminderEmail(c: GoalReminderContent): EmailContent {
+  const left = Math.max(0, c.target - c.done);
+  const progress =
+    c.done > 0
+      ? `Aquesta setmana ja heu fet ${c.done} avaluacions de les ${c.target} de l'objectiu setmanal. Us en falten ${left}, i teniu fins diumenge a la nit.`
+      : `Aquesta setmana encara no heu fet cap avaluació. L'objectiu setmanal és de ${c.target}, i teniu fins diumenge a la nit.`;
+  const streak =
+    c.streak > 1
+      ? `Porteu una ratxa de ${c.streak} dies complint l'objectiu diari. Avui també compta!`
+      : null;
+  const settings = "Si no voleu objectius ni classificació, podeu desactivar-los a les preferències:";
+  const subject = c.done > 0 ? `Us falten ${left} avaluacions per a l'objectiu de la setmana` : `Encara sou a temps per a l'objectiu de la setmana`;
+  return {
+    subject,
+    text: [
+      'Hola!',
+      '',
+      progress,
+      ...(streak ? ['', streak] : []),
+      '',
+      ...(c.card
+        ? ["Què en penseu, d'aquesta transcripció?", '', `«${c.card.text}»`, '', `Escolta el tall i valida: ${c.card.link}`]
+        : [`Avalua: ${c.link}`]),
+      '',
+      `${settings} ${c.settingsLink}`,
+      '',
+      'Rebeu aquest correu perquè heu demanat els avisos de GarbellaVeus.',
+      '',
+      `Dona de baixa els avisos i elimina el correu: ${c.unsubscribeLink}`,
+      '',
+      NOTICE_HEADLINE,
+      NOTICE_DETAIL,
+      '',
+      '© Softcatalà',
+      '',
+    ].join('\n'),
+    html: wrapHtml(
+      [
+        'Hola!',
+        escapeHtml(progress),
+        ...(streak ? [escapeHtml(streak)] : []),
+        ...(c.card
+          ? [
+              "Què en penseu, d'aquesta transcripció?",
+              `<blockquote style="margin:0;padding:8px 16px;border-left:4px solid #cbd5e1;font-size:16px">${escapeHtml(c.card.text)}</blockquote>`,
+              `<a href="${escapeHtml(c.card.link)}" style="display:inline-block;padding:10px 18px;background:#1d4ed8;color:#fff;text-decoration:none;border-radius:6px">Escolta el tall i valida</a>`,
+            ]
+          : [`<a href="${escapeHtml(c.link)}">Avalua</a>`]),
+      ],
+      [
+        `${escapeHtml(settings)} <a href="${escapeHtml(c.settingsLink)}">Preferències</a>`,
+        'Rebeu aquest correu perquè heu demanat els avisos de GarbellaVeus.',
+        `<a href="${escapeHtml(c.unsubscribeLink)}">Dona de baixa els avisos i elimina el correu</a>`,
+      ],
+    ),
+  };
+}

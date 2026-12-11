@@ -102,7 +102,7 @@ export class MetricsService {
   readonly emailsTotal = new client.Counter({
     name: 'catvoice_emails_total',
     help: 'Transactional emails, by kind and outcome',
-    labelNames: ['kind', 'outcome'], // kind: confirmation | reminder; outcome: sent | failed | not_configured
+    labelNames: ['kind', 'outcome'], // kind: confirmation | reminder | goal_reminder; outcome: sent | failed | not_configured
     registers: [this.registry],
   });
 
@@ -123,6 +123,13 @@ export class MetricsService {
     name: 'catvoice_reminder_outcomes_total',
     help: 'Reminders scored a week after sending, by whether the subscriber voted again before being scored',
     labelNames: ['outcome'], // returned | no_return
+    registers: [this.registry],
+  });
+
+  readonly goalReminderOutcomesTotal = new client.Counter({
+    name: 'catvoice_goal_reminder_outcomes_total',
+    help: 'Friday weekly-goal reminders scored once their week ended: goal met that week, voted but missed the goal, or did not vote again',
+    labelNames: ['outcome'], // goal_met | returned | no_return
     registers: [this.registry],
   });
 

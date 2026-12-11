@@ -140,7 +140,10 @@ From HuggingFace (via Parquet/API):
   in the data. Don't describe gender as a feature of the project in user-facing
   text, and don't re-expose it without checking with the maintainers.
 - One vote per user per clip per dimension (upserted on re-vote)
-- Net votes ≥ 2 → "golden" / trusted
+- Net votes ≥ 2 from real people → "golden" / "validat" (`service/consensus.ts`). Script
+  votes (`derivat-de-poblacio`) and shadowbanned votes never count towards it;
+  script votes still surface a candidate to confirm. Clips already golden in a
+  dimension are not served for that dimension again
 - Downvote (−1) reduces net votes
 - Skip: tracked in browser localStorage, not persisted
 - User identity: an anonymous UUID is generated on first visit and stored in localStorage (no auth, no user-chosen name). It is sent as the `username` field of votes.
@@ -276,7 +279,13 @@ Code: `service/scoring.ts` (pure rules), `service/ranking.service.ts`,
   no_return); emails count as `catvoice_emails_total{kind="goal_reminder"}`.
 - **Overlap**: `ClipService.nextForEvaluation` serves `OVERLAP_SHARE` (25%)
   of clips from those that 1–2 other players already answered in that
-  dimension (`sharedClip`), so votes reach consensus and can be compared.
+  dimension without agreeing yet (`sharedClip`, a list kept in memory and
+  rebuilt in the background every minute), so votes reach consensus and can
+  be compared.
+- **Next-clip latency**: random clips are drawn by random rowid (40
+  primary-key lookups, ~30 ms) rather than `ORDER BY RANDOM()` over the whole
+  clips table (~700 ms); exclusions and the settled check run on that draw.
+  Keep `/evaluate/next` fast: it gates every answer.
 
 ## API Reference
 

@@ -7,6 +7,7 @@ import { Vote } from '../domain/vote.entity';
 import { IssueReport } from '../domain/issue-report.entity';
 import { MetricsService } from '../observability/metrics.service';
 import { ShadowbanService } from './shadowban.service';
+import { GOLDEN_THRESHOLD, SYSTEM_VOTE_USERNAMES } from './consensus';
 
 export interface ClipWithBest {
   clip: Clip;
@@ -39,6 +40,21 @@ export const OVERLAP_SHARE = 0.25;
 export const OVERLAP_MAX_VOTERS = 3;
 // SQL LIKE shape of a browser UUID: real evaluators, not script voters.
 const PLAYER_USERNAME_LIKE = '________-____-____-____-____________';
+// How long the list of shared-clip candidates is reused before it's rebuilt in
+// the background (the request that notices never waits for the rebuild).
+const SHARED_CACHE_TTL_MS = 60_000;
+
+// Random clips are drawn by random rowid instead of ORDER BY RANDOM(): the sort
+// reads every row of the clips table (~700 ms on 231k clips), while a few
+// dozen primary-key lookups take ~30 ms. RANDOM_ROUNDS draws are tried before
+// falling back to the exhaustive query.
+const RANDOM_SAMPLE = 40;
+const RANDOM_ROUNDS = 3;
+const ROWID_RANGE_TTL_MS = 10 * 60_000;
+// The same filter as the exhaustive query, written so SQLite can't use the
+// (is_relevant, tar_file) index for it: with a rowid list it must look rows up
+// by rowid, not scan that index.
+const FAST_ELIGIBLE = '(+clip.is_relevant IS NULL OR +clip.is_relevant = 1) AND +clip.tar_file IS NOT NULL';
 
 export interface ClipPage {
   items: ClipWithBest[];
@@ -57,6 +73,72 @@ export class ClipService {
     private readonly metrics: MetricsService,
     private readonly shadowbans: ShadowbanService,
   ) {}
+
+  private sharedCache = new Map<string, { ids: string[]; at: number }>();
+  private sharedRefreshing = new Map<string, Promise<string[]>>();
+  private rowidRange: { lo: number; hi: number; at: number } | null = null;
+
+  // Clips in this dimension that real evaluators (not scripts, not
+  // shadowbanned) already agree on: some candidate has GOLDEN_THRESHOLD net
+  // votes. They don't need more answers, so they aren't served.
+  async settledClips(dimension: string, clipIds: string[]): Promise<Set<string>> {
+    const settled = new Set<string>();
+    for (let i = 0; i < clipIds.length; i += 500) {
+      const chunk = clipIds.slice(i, i + 500);
+      if (chunk.length === 0) continue;
+      const rows = await this.votes
+        .createQueryBuilder('v')
+        .select('v.clip_id', 'clipId')
+        .where('v.dimension = :dimension', { dimension })
+        .andWhere('v.clip_id IN (:...chunk)', { chunk })
+        .andWhere('v.username NOT IN (:...system)', { system: SYSTEM_VOTE_USERNAMES })
+        .andWhere(...this.shadowbans.sqlExclusion())
+        .groupBy('v.clip_id')
+        .addGroupBy('v.target_id')
+        .having('SUM(v.value) >= :threshold', { threshold: GOLDEN_THRESHOLD })
+        .getRawMany<{ clipId: string }>();
+      rows.forEach((r) => settled.add(r.clipId));
+    }
+    return settled;
+  }
+
+  private async randomRowids(): Promise<number[]> {
+    if (!this.rowidRange || Date.now() - this.rowidRange.at > ROWID_RANGE_TTL_MS) {
+      const row = await this.clips
+        .createQueryBuilder('clip')
+        .select('MIN(clip.rowid)', 'lo')
+        .addSelect('MAX(clip.rowid)', 'hi')
+        .getRawOne<{ lo: number | null; hi: number | null }>();
+      this.rowidRange = { lo: Number(row?.lo) || 0, hi: Number(row?.hi) || 0, at: Date.now() };
+    }
+    const { lo, hi } = this.rowidRange;
+    if (hi < lo || hi === 0) return [];
+    if (hi - lo + 1 <= RANDOM_SAMPLE * 2) return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+    const ids = new Set<number>();
+    while (ids.size < RANDOM_SAMPLE) ids.add(lo + Math.floor(Math.random() * (hi - lo + 1)));
+    return [...ids];
+  }
+
+  // A few dozen random eligible clips this evaluator can be given in this
+  // dimension (not excluded, not already settled). Empty when the draws found
+  // nothing usable; the caller then falls back to the exhaustive query.
+  private async randomCandidates(dimension: string, excludedIds: ReadonlySet<string>): Promise<Clip[]> {
+    for (let round = 0; round < RANDOM_ROUNDS; round++) {
+      const rowids = await this.randomRowids();
+      if (rowids.length === 0) return [];
+      const drawn = (
+        await this.clips
+          .createQueryBuilder('clip')
+          .where('clip.rowid IN (:...rowids)', { rowids })
+          .andWhere(FAST_ELIGIBLE)
+          .getMany()
+      ).filter((c) => !excludedIds.has(c.clipId));
+      const settled = await this.settledClips(dimension, drawn.map((c) => c.clipId));
+      const open = drawn.filter((c) => !settled.has(c.clipId));
+      if (open.length > 0) return open;
+    }
+    return [];
+  }
 
   async list(search: string, page: number, limit: number): Promise<ClipPage> {
     const term = search.trim();
@@ -120,16 +202,9 @@ export class ClipService {
     const baseWhere = "(clip.is_relevant IS NULL OR clip.is_relevant = 1) AND clip.tar_file IS NOT NULL";
     const baseQb = () => this.clips.createQueryBuilder('clip').where(baseWhere);
 
-    // Any extra predicate on top of baseWhere here — a NOT IN/NOT EXISTS
-    // exclusion, the dialect-signal filter below — makes SQLite fall off
-    // the fast path for `ORDER BY RANDOM() LIMIT n` on a clips-sized table:
-    // benchmarked at 150-200ms with only baseWhere vs. 1.4-2s+ with one
-    // more AND clause added, *regardless* of which clause (confirmed this
-    // isn't NOT IN specifically — NOT EXISTS and a LEFT JOIN anti-join cost
-    // the same). So: sample randomly with only baseWhere (cheap — LIMIT
-    // barely matters, the cost is the sort, not rows returned), then apply
-    // exclusion/preference against the sample in application code.
-    const SAMPLE_SIZE = 200;
+    // Exclusions and preferences are applied in application code to a small
+    // random draw (see randomCandidates): any extra predicate makes SQLite's
+    // ORDER BY RANDOM() far slower, and even the plain one reads every row.
 
     const excludedIds = new Set<string>(skipIds);
     // Clips this user flagged irrelevant are off-limits in every dimension and
@@ -154,8 +229,7 @@ export class ClipService {
       if (shared) return shared;
     }
 
-    const sample = await baseQb().orderBy('RANDOM()').limit(SAMPLE_SIZE).getMany();
-    const candidates = sample.filter((c) => !excludedIds.has(c.clipId));
+    const candidates = await this.randomCandidates(dimension, excludedIds);
 
     if (candidates.length > 0) {
       // For dialect: most clips have no dialect signal at all (no Gemini
@@ -216,6 +290,42 @@ export class ClipService {
   // A clip other evaluators have already answered in this dimension, that this
   // evaluator hasn't, with audio and not ruled irrelevant. Null when none.
   async sharedClip(dimension: string, excludedIds: ReadonlySet<string>): Promise<Clip | null> {
+    const ids = (await this.sharedCandidates(dimension)).filter((id) => !excludedIds.has(id));
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    if (ids.length === 0) return null;
+    const picked = ids.slice(0, 10);
+    const clips = (await this.clips.find({ where: { clipId: In(picked) } })).filter(
+      (c) => c.isRelevant !== false && c.tarFile != null,
+    );
+    // The cached list can be up to a minute old: re-check agreement now.
+    const settled = await this.settledClips(dimension, clips.map((c) => c.clipId));
+    const usable = clips.filter((c) => !settled.has(c.clipId));
+    return usable.length > 0 ? usable[Math.floor(Math.random() * usable.length)] : null;
+  }
+
+  // Clips 1-2 real evaluators answered in this dimension without agreeing yet.
+  // Served from memory; refreshed in the background once SHARED_CACHE_TTL_MS
+  // old, so only the very first request per dimension waits for the query.
+  private async sharedCandidates(dimension: string): Promise<string[]> {
+    const cached = this.sharedCache.get(dimension);
+    const stale = !cached || Date.now() - cached.at > SHARED_CACHE_TTL_MS;
+    if (stale && !this.sharedRefreshing.has(dimension)) {
+      const refresh = this.loadSharedCandidates(dimension)
+        .then((ids) => {
+          this.sharedCache.set(dimension, { ids, at: Date.now() });
+          return ids;
+        })
+        .finally(() => this.sharedRefreshing.delete(dimension));
+      this.sharedRefreshing.set(dimension, refresh);
+    }
+    if (cached) return [...cached.ids];
+    return [...(await this.sharedRefreshing.get(dimension)!)];
+  }
+
+  private async loadSharedCandidates(dimension: string): Promise<string[]> {
     const rows = await this.votes
       .createQueryBuilder('v')
       .select('v.clip_id', 'clipId')
@@ -225,15 +335,9 @@ export class ClipService {
       .groupBy('v.clip_id')
       .having('COUNT(DISTINCT v.username) < :max', { max: OVERLAP_MAX_VOTERS })
       .getRawMany<{ clipId: string }>();
-    const ids = rows.map((r) => r.clipId).filter((id) => !excludedIds.has(id));
-    for (let i = ids.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [ids[i], ids[j]] = [ids[j], ids[i]];
-    }
-    if (ids.length === 0) return null;
-    const clips = await this.clips.find({ where: { clipId: In(ids.slice(0, 50)) } });
-    const usable = clips.filter((c) => c.isRelevant !== false && c.tarFile != null);
-    return usable.length > 0 ? usable[Math.floor(Math.random() * usable.length)] : null;
+    const ids = rows.map((r) => r.clipId);
+    const settled = await this.settledClips(dimension, ids);
+    return ids.filter((id) => !settled.has(id));
   }
 
   // Irrelevance flags that count: shadowbanned flags are left out.

@@ -456,11 +456,12 @@ export function EvaluatePage({ username }: Props) {
     !!userVoteOnResolved &&
     userVoteOnResolved.value === 1 &&
     userVotesForDimension.some((v) => v.value === -1 && v.targetId !== dimResolvedValue);
-  const netVotes = dimension === 'gender'
-    ? genderResolved.netVotes
+  // "validat" means real people agree (script suggestions don't count), as decided by the API.
+  const dimensionGolden = dimension === 'gender'
+    ? genderResolved.isGolden
     : dimension === 'dialect'
-    ? dialectResolved.netVotes
-    : (state?.votes.filter((v) => v.dimension === dimension).reduce((max, v) => Math.max(max, v.netVotes), 0) ?? 0);
+    ? dialectResolved.isGolden
+    : (state?.votes.some((v) => v.dimension === dimension && v.isGolden) ?? false);
 
   const bestTx = state?.uniqueTranscriptions[0];
   // The pre-correction baseline text, used both for the read-only step-1 display
@@ -591,7 +592,7 @@ export function EvaluatePage({ username }: Props) {
               {state.clip.duration && (
                 <span className="text-xs text-gray-400">{state.clip.duration.toFixed(1)}s</span>
               )}
-              {netVotes >= 2 && (
+              {dimensionGolden && (
                 <span className="text-xs px-2 py-0.5 bg-green-100 text-green-700 rounded-full">{t('evaluate.goldenBadge')}</span>
               )}
               {state.clip.detectedLanguage && state.clip.detectedLanguage !== 'catalan' && (
@@ -703,7 +704,7 @@ export function EvaluatePage({ username }: Props) {
                     )}
                     {tVotes && (
                       <span className={`text-xs px-2 py-0.5 rounded-full ml-auto ${
-                        tVotes.netVotes >= 2
+                        tVotes.isGolden
                           ? 'bg-green-100 text-green-700'
                           : tVotes.netVotes < 0
                           ? 'bg-red-100 text-red-600'

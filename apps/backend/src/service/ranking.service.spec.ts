@@ -229,6 +229,31 @@ describe('RankingService', () => {
     expect((await service.preferences(ALICE)).alias).toBe(before);
   });
 
+  it("doesn't count script suggestions towards agreement", async () => {
+    await cast('derivat-de-poblacio', 'c1', 1, THIS_WEEK, 'dialect', 'central');
+    await cast(BOB, 'c1', 1, THIS_WEEK, 'dialect', 'central');
+    expect(await voteService.summaryForClip('c1')).toEqual([
+      expect.objectContaining({ dimension: 'dialect', targetId: 'central', netVotes: 2, isGolden: false }),
+    ]);
+    await cast(CARLA, 'c1', 1, THIS_WEEK, 'dialect', 'central');
+    expect((await voteService.summaryForClip('c1'))[0]).toMatchObject({ netVotes: 3, isGolden: true });
+  });
+
+  it('never serves a clip people already agree on in that dimension', async () => {
+    await cast(BOB, 'c7', 1, THIS_WEEK, 'transcription', '1');
+    await cast(CARLA, 'c7', 1, THIS_WEEK, 'transcription', '1');
+    await cast('derivat-de-poblacio', 'c8', 1, THIS_WEEK, 'dialect', 'central');
+    await cast(BOB, 'c8', 1, THIS_WEEK, 'dialect', 'central'); // one person + a script: still open
+
+    expect(await clipService.sharedClip('transcription', new Set())).toBeNull();
+    const served = new Set<string>();
+    for (let i = 0; i < 40; i++) served.add((await clipService.nextForEvaluation(ALICE, 'transcription'))!.clipId);
+    expect(served.has('c7')).toBe(false);
+    expect(served.size).toBeGreaterThan(5);
+    // Settled only in transcription: still fine to ask about its dialect.
+    expect((await clipService.settledClips('dialect', ['c7', 'c8'])).size).toBe(0);
+  });
+
   it('serves clips other players already answered, so votes can be compared', async () => {
     await cast(BOB, 'c7', 1);
     const shared = await clipService.sharedClip('transcription', new Set());

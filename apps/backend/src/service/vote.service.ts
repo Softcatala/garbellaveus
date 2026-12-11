@@ -6,6 +6,7 @@ import { Clip } from '../domain/clip.entity';
 import { Transcription } from '../domain/transcription.entity';
 import { MetricsService } from '../observability/metrics.service';
 import { ShadowbanService } from './shadowban.service';
+import { GOLDEN_THRESHOLD, SYSTEM_VOTE_USERNAMES } from './consensus';
 
 export interface VoteSummary {
   dimension: string;
@@ -14,16 +15,6 @@ export interface VoteSummary {
   isGolden: boolean;
 }
 
-// Usernames used by scripts that cast votes programmatically rather than
-// real evaluators (e.g. scripts/infer_dialect.py's town-derived dialect
-// votes). Their votes still count normally everywhere else — including
-// summaryForClip/resolveDimension, so they still surface as a candidate for
-// a human to confirm or reject — but stats() excludes them so evaluation
-// progress reflects actual human review, not bulk-imported suggestions.
-const SYSTEM_VOTE_USERNAMES = ['derivat-de-poblacio'];
-
-// Mirrors the "golden" threshold used by summaryForClip/isGolden below.
-const GOLDEN_THRESHOLD = 2;
 
 // stats() scans every non-relevance vote and takes ~1s on production data, and
 // the home page calls it on every visit. Serve a snapshot at most this old.
@@ -219,19 +210,21 @@ export class VoteService implements OnModuleInit {
       (v) => !this.shadowbans.isBanned(v.username) || v.username === viewer,
     );
 
-    // Group by dimension + targetId
-    const map: Record<string, { dimension: string; targetId: string | null; net: number }> = {};
+    // Group by dimension + targetId. netVotes includes script suggestions (so
+    // they still surface as the candidate to confirm); isGolden counts people only.
+    const map: Record<string, { dimension: string; targetId: string | null; net: number; humanNet: number }> = {};
     for (const v of votes) {
       const key = `${v.dimension}::${v.targetId ?? ''}`;
-      if (!map[key]) map[key] = { dimension: v.dimension, targetId: v.targetId, net: 0 };
+      if (!map[key]) map[key] = { dimension: v.dimension, targetId: v.targetId, net: 0, humanNet: 0 };
       map[key].net += v.value;
+      if (!SYSTEM_VOTE_USERNAMES.includes(v.username)) map[key].humanNet += v.value;
     }
 
     return Object.values(map).map((entry) => ({
       dimension: entry.dimension,
       targetId: entry.targetId,
       netVotes: entry.net,
-      isGolden: entry.net >= 2,
+      isGolden: entry.humanNet >= GOLDEN_THRESHOLD,
     }));
   }
 
@@ -284,7 +277,7 @@ export class VoteService implements OnModuleInit {
       const seconds = Number(row.duration) || 0;
       map[d].evaluated++;
       map[d].evaluatedSeconds += seconds;
-      if (Number(row.net) >= 2) {
+      if (Number(row.net) >= GOLDEN_THRESHOLD) {
         map[d].golden++;
         map[d].goldenSeconds += seconds;
       }

@@ -254,6 +254,26 @@ describe('RankingService', () => {
     expect((await clipService.settledClips('dialect', ['c7', 'c8'])).size).toBe(0);
   });
 
+  it('hides clips whose source video is gone, and shows them again once unlisted', async () => {
+    await clips.update({ clipId: 'c1' }, { ytUrl: 'https://www.youtube.com/watch?v=AAAAAAAAAAA&t=10' });
+    await clips.update({ clipId: 'c2' }, { ytUrl: 'https://www.youtube.com/watch?v=AAAAAAAAAAA&t=99' });
+    await clips.update({ clipId: 'c3' }, { ytUrl: 'https://www.youtube.com/watch?v=BBBBBBBBBBB&t=5' });
+
+    expect(await clipService.syncHiddenSourceVideos({ AAAAAAAAAAA: 'removed' })).toEqual({ hidden: 2, shown: 0 });
+    expect(await clipService.syncHiddenSourceVideos({ AAAAAAAAAAA: 'removed' })).toEqual({ hidden: 0, shown: 0 });
+    const served = new Set<string>();
+    for (let i = 0; i < 40; i++) served.add((await clipService.nextForEvaluation(ALICE, 'transcription'))!.clipId);
+    expect(served.has('c1') || served.has('c2')).toBe(false);
+    expect(served.has('c3')).toBe(true);
+
+    // Shared clips skip them too.
+    await cast(BOB, 'c1', 1);
+    expect(await clipService.sharedClip('transcription', new Set())).toBeNull();
+
+    expect(await clipService.syncHiddenSourceVideos({})).toEqual({ hidden: 0, shown: 2 });
+    expect((await clips.findOneBy({ clipId: 'c1' }))!.hiddenReason).toBeNull();
+  });
+
   it('serves clips other players already answered, so votes can be compared', async () => {
     await cast(BOB, 'c7', 1);
     const shared = await clipService.sharedClip('transcription', new Set());

@@ -50,6 +50,12 @@ export class Clip {
   @Column({ name: 'is_relevant', type: 'integer', nullable: true, default: null })
   isRelevant: boolean | null;
 
+  // Set when the clip must not be served for evaluation, e.g.
+  // 'source_unavailable' when its YouTube video was deleted or made private
+  // (see service/hidden-source-videos.ts). Null for normal clips.
+  @Column({ name: 'hidden_reason', type: 'varchar', nullable: true, default: null })
+  hiddenReason: string | null;
+
   // TAR index — populated by the indexing script
   @Column({ name: 'tar_file', type: 'integer', nullable: true })
   tarFile: number;

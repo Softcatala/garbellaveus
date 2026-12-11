@@ -148,6 +148,18 @@ From HuggingFace (via Parquet/API):
 - Skip: tracked in browser localStorage, not persisted
 - User identity: an anonymous UUID is generated on first visit and stored in localStorage (no auth, no user-chosen name). It is sent as the `username` field of votes.
 
+## Hidden source videos
+
+Clips whose YouTube source video was deleted or made private are never served
+for evaluation or offered in emails (`clips.hidden_reason =
+'source_unavailable'`). The list lives in
+`apps/backend/src/service/hidden-source-videos.ts` and is applied on every
+backend start (`ClipService.syncHiddenSourceVideos`): listed videos' clips are
+hidden, and clips of videos removed from the list are shown again. The clip
+explorer and direct links still work. Regenerate the list with
+`scripts/youtube_availability/check_videos.py` (slow, sequential oEmbed checks;
+`--api-key` adds exact public/unlisted status via the YouTube Data API).
+
 ## Backend Data Model
 
 Main tables (SQLite via TypeORM, `synchronize: true` — schema follows the

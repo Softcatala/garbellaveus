@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository, Like } from 'typeorm';
 import { Clip } from '../domain/clip.entity';
@@ -8,6 +8,7 @@ import { IssueReport } from '../domain/issue-report.entity';
 import { MetricsService } from '../observability/metrics.service';
 import { ShadowbanService } from './shadowban.service';
 import { GOLDEN_THRESHOLD, SYSTEM_VOTE_USERNAMES } from './consensus';
+import { HIDDEN_SOURCE_VIDEOS, SOURCE_VIDEO_HIDDEN_REASON } from './hidden-source-videos';
 
 export interface ClipWithBest {
   clip: Clip;
@@ -54,7 +55,8 @@ const ROWID_RANGE_TTL_MS = 10 * 60_000;
 // The same filter as the exhaustive query, written so SQLite can't use the
 // (is_relevant, tar_file) index for it: with a rowid list it must look rows up
 // by rowid, not scan that index.
-const FAST_ELIGIBLE = '(+clip.is_relevant IS NULL OR +clip.is_relevant = 1) AND +clip.tar_file IS NOT NULL';
+const FAST_ELIGIBLE =
+  '(+clip.is_relevant IS NULL OR +clip.is_relevant = 1) AND +clip.tar_file IS NOT NULL AND +clip.hidden_reason IS NULL';
 
 export interface ClipPage {
   items: ClipWithBest[];
@@ -64,7 +66,9 @@ export interface ClipPage {
 }
 
 @Injectable()
-export class ClipService {
+export class ClipService implements OnModuleInit {
+  private readonly logger = new Logger(ClipService.name);
+
   constructor(
     @InjectRepository(Clip) private readonly clips: Repository<Clip>,
     @InjectRepository(Transcription) private readonly transcriptions: Repository<Transcription>,
@@ -73,6 +77,47 @@ export class ClipService {
     private readonly metrics: MetricsService,
     private readonly shadowbans: ShadowbanService,
   ) {}
+
+  // Applied in the background so it never delays start-up.
+  onModuleInit(): void {
+    if (process.env.NODE_ENV === 'test') return;
+    setImmediate(() => {
+      this.syncHiddenSourceVideos().catch((error) =>
+        this.logger.error(`Could not apply hidden source videos: ${(error as Error).message}`),
+      );
+    });
+  }
+
+  // Makes clips.hidden_reason match HIDDEN_SOURCE_VIDEOS: hides the clips of
+  // listed videos and shows again the clips of videos no longer listed.
+  // Idempotent; one pass over clip ids and URLs (~1 s on 231k clips).
+  async syncHiddenSourceVideos(hidden: Readonly<Record<string, string>> = HIDDEN_SOURCE_VIDEOS): Promise<{ hidden: number; shown: number }> {
+    const rows = await this.clips
+      .createQueryBuilder('clip')
+      .select('clip.clip_id', 'clipId')
+      .addSelect('clip.yt_url', 'ytUrl')
+      .addSelect('clip.hidden_reason', 'hiddenReason')
+      .getRawMany<{ clipId: string; ytUrl: string | null; hiddenReason: string | null }>();
+    const videoOf = (url: string | null) => url?.match(/[?&]v=([\w-]{11})/)?.[1];
+    const toHide: string[] = [];
+    const toShow: string[] = [];
+    for (const r of rows) {
+      const listed = !!videoOf(r.ytUrl) && Object.prototype.hasOwnProperty.call(hidden, videoOf(r.ytUrl)!);
+      if (listed && r.hiddenReason == null) toHide.push(r.clipId);
+      else if (!listed && r.hiddenReason === SOURCE_VIDEO_HIDDEN_REASON) toShow.push(r.clipId);
+    }
+    for (let i = 0; i < toHide.length; i += 500) {
+      await this.clips.update({ clipId: In(toHide.slice(i, i + 500)) }, { hiddenReason: SOURCE_VIDEO_HIDDEN_REASON });
+    }
+    for (let i = 0; i < toShow.length; i += 500) {
+      await this.clips.update({ clipId: In(toShow.slice(i, i + 500)) }, { hiddenReason: null });
+    }
+    if (toHide.length || toShow.length) {
+      this.sharedCache.clear();
+      this.logger.log(`Hidden source videos applied: ${toHide.length} clips hidden, ${toShow.length} shown again`);
+    }
+    return { hidden: toHide.length, shown: toShow.length };
+  }
 
   private sharedCache = new Map<string, { ids: string[]; at: number }>();
   private sharedRefreshing = new Map<string, Promise<string[]>>();
@@ -199,7 +244,7 @@ export class ClipService {
   async nextForEvaluation(username: string, dimension: string, skipIds: string[] = []): Promise<Clip | null> {
     // tar_file IS NOT NULL: never send the evaluator to a clip with no
     // indexed audio — there'd be nothing to listen to.
-    const baseWhere = "(clip.is_relevant IS NULL OR clip.is_relevant = 1) AND clip.tar_file IS NOT NULL";
+    const baseWhere = "(clip.is_relevant IS NULL OR clip.is_relevant = 1) AND clip.tar_file IS NOT NULL AND clip.hidden_reason IS NULL";
     const baseQb = () => this.clips.createQueryBuilder('clip').where(baseWhere);
 
     // Exclusions and preferences are applied in application code to a small
@@ -298,7 +343,7 @@ export class ClipService {
     if (ids.length === 0) return null;
     const picked = ids.slice(0, 10);
     const clips = (await this.clips.find({ where: { clipId: In(picked) } })).filter(
-      (c) => c.isRelevant !== false && c.tarFile != null,
+      (c) => c.isRelevant !== false && c.tarFile != null && c.hiddenReason == null,
     );
     // The cached list can be up to a minute old: re-check agreement now.
     const settled = await this.settledClips(dimension, clips.map((c) => c.clipId));

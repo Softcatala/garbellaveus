@@ -1,14 +1,14 @@
-import { Controller, Header, Post, Delete, Get, Body, Query, Param, UseGuards } from '@nestjs/common';
+import { Controller, Header, Post, Delete, Get, Body, Query, Param, UseGuards, Headers } from '@nestjs/common';
 import { VoteService } from '../service/vote.service';
-import { ApiKeyGuard } from './api-key.guard';
-import { IsString, IsNotEmpty, IsNumber, IsOptional, IsIn } from 'class-validator';
+import { ApiKeyGuard, requireApiKeyForPipelineIdentity } from './api-key.guard';
+import { IsString, IsNotEmpty, IsNumber, IsOptional, IsIn, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 class CastVoteDto {
-  @IsString() @IsNotEmpty() clipId: string;
-  @IsString() @IsNotEmpty() dimension: string;
-  @IsOptional() @IsString() targetId?: string;
-  @IsString() @IsNotEmpty() username: string;
+  @IsString() @IsNotEmpty() @MaxLength(64) clipId: string;
+  @IsString() @IsIn(['transcription', 'dialect', 'gender', 'relevance']) dimension: string;
+  @IsOptional() @IsString() @MaxLength(64) targetId?: string;
+  @IsString() @IsNotEmpty() @MaxLength(64) username: string;
   @IsNumber() @Type(() => Number) @IsIn([1, -1]) value: number;
 }
 
@@ -17,7 +17,8 @@ export class VoteController {
   constructor(private readonly service: VoteService) {}
 
   @Post()
-  async cast(@Body() dto: CastVoteDto) {
+  async cast(@Body() dto: CastVoteDto, @Headers('x-api-key') apiKey?: string) {
+    requireApiKeyForPipelineIdentity(dto.username, apiKey);
     return this.service.cast(dto);
   }
 

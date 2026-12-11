@@ -192,16 +192,19 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
   localStorage (`catvoice:email-prompt`) and never asks again from that browser.
   Not shown if the UUID already has a confirmed address.
 - **Double opt-in is stateless**: `POST /subscriptions/request` stores nothing;
-  the emailed link carries an HMAC-signed token (`email/email-token.ts`, 24 h)
-  with `{email, username}`. Opening `/confirma-correu` and pressing the button
+  the emailed link carries a token (`email/email-token.ts`, 24 h) holding
+  `{email, username}`, encrypted with AES-256-GCM under a key derived from
+  `HMAC_SECRET_KEY` so that the address can't be read from the URL (links end
+  up in proxy access logs). Older `v1` tokens (signed only, address readable)
+  are still accepted so emails already sent keep working. Opening `/confirma-correu` and pressing the button
   (not the GET itself, so link-prefetching scanners can't subscribe anyone)
   calls `/subscriptions/confirm`, which creates the rows. Requests are
   rate-limited in memory (60 s per address and per username, 100/h globally).
 - **Tables**: `email_subscriptions` (confirmed addresses, reminder bookkeeping)
   and `email_uuid_links` (username ↔ subscription, many-to-many). Votes are
   never linked to an address except through this link table.
-- **Unsubscribe / delete**: the unsubscribe token is a signature over the address
-  (no expiry). It deletes the subscription and all its links; votes stay under
+- **Unsubscribe / delete**: the unsubscribe token is the address, encrypted the
+  same way (no expiry). It deletes the subscription and all its links; votes stay under
   their anonymous username. Every reminder carries the link plus
   `List-Unsubscribe` / `List-Unsubscribe-Post` headers.
 - **Reminders** (`service/reminder.service.ts`, same rules as Arena): in-process
@@ -232,9 +235,15 @@ needed. Modelled on Arena Cat (`Softcatala/arena-cat`: `email_service.py`,
   per reminder, exactly 7 days (`REMINDER_INTERVAL_MS`) after it was sent, based on
   whether the subscriber voted again in between (`ReminderService.scoreReminderOutcome`).
   Return rate = `returned / (returned + no_return)`.
-- **Env**: `HMAC_SECRET_KEY` (required for these routes), `FRONTEND_BASE_URL`,
+- **Env**: `HMAC_SECRET_KEY` (required for these routes; at least 32 random
+  characters, or token creation throws), `FRONTEND_BASE_URL`,
   `SMTP_HOST/PORT/SECURITY/USER/PASSWORD`, `EMAIL_FROM_ADDRESS/NAME`. With
-  `SMTP_HOST` empty, emails are written to the log instead of sent.
+  `SMTP_HOST` empty nothing is sent; the email text (with its links) is only
+  logged when `NODE_ENV=development`.
+- **Traces**: the OTel http instrumentation replaces the values of `token`,
+  `username` and `email` query parameters with `REDACTED`
+  (`observability/redact-query.ts`), so one-click unsubscribe tokens and
+  player UUIDs never reach the trace backend.
 
 ## Rankings and levels (anonymous gamification)
 
@@ -318,6 +327,9 @@ Code: `service/scoring.ts` (pure rules), `service/ranking.service.ts`,
 | `GET` | `/votes/clip/:clipId` | Vote summary for a clip |
 | `GET` | `/votes/clip/:clipId/user/:username` | One user's votes on a clip |
 | `GET` | `/votes/stats` | Global stats |
+| `POST` | `/issue-reports` | `{clipId, dimension, dimensionValue?, message, username}` — from the evaluate page |
+| `GET` | `/issue-reports?status=` 🔑 | Triage (`scripts/monitor_progress.py`); rows carry the reporter's UUID |
+| `PATCH` | `/issue-reports/:id/status` 🔑 | `{status: open|done}` |
 | `GET` | `/subscriptions/status?username=` | `{subscribed, validations}` — drives the email prompt |
 | `POST` | `/subscriptions/request` | `{email, username}` — emails a confirmation link; stores nothing; 429 when rate-limited |
 | `POST` | `/subscriptions/confirm` | `{token}` — creates the subscription + uuid link (idempotent) |
@@ -338,6 +350,18 @@ API straight from the browser with no secret-holding backend-for-frontend to
 put a key behind. `scripts/transcribe.py`, `scripts/migrate_gemini_transcriptions.py`,
 and `scripts/post_tar_index_fast.py` send this key via `--api-key`/
 `--dest-api-key` (default `$CATVOICE_API_KEY`) on the 🔑 routes they call.
+
+The open write routes still need the key when the write is a pipeline's
+rather than a player's: `POST /transcriptions` with any `origin` other than
+`human`, and votes or irrelevance flags as `derivat-de-poblacio` or `lid-*`
+(`requireApiKeyForPipelineIdentity` in `api-key.guard.ts`). Players are never
+asked for it: browsers send a random UUID, and players from before July 2026
+kept the name they chose. `scripts/infer_dialect.py`,
+`scripts/import_distilled_transcriptions.py`,
+`scripts/whisper_transcribe/post_transcriptions.py` and
+`scripts/language_id/detect_language.py` send it from `--api-key` /
+`$CATVOICE_API_KEY`. Write DTOs also cap lengths (`MaxLength`) and restrict
+`dimension` to the known dimensions.
 
 ## Deployment
 

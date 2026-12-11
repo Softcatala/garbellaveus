@@ -21,7 +21,7 @@ describe('SubscriptionService', () => {
   const email = { sendQuietly: jest.fn().mockResolvedValue(true), buildConfirmation: jest.fn((to: string, u: string) => ({ to, u })) };
 
   beforeAll(() => {
-    process.env.HMAC_SECRET_KEY = 'test-secret';
+    process.env.HMAC_SECRET_KEY = 'test-secret-that-is-at-least-32-characters-long';
   });
 
   beforeEach(async () => {

@@ -11,6 +11,7 @@ Feature: Input validation and access control
       | POST   | /votes                  | {"clipId":"x","dimension":"gender","value":1}                           |
       | POST   | /issue-reports          | {"clipId":"x","dimension":"gender","message":"","username":"{user}"}    |
       | POST   | /issue-reports          | {"clipId":"x","dimension":"nope","message":"m","username":"{user}"}     |
+      | POST   | /votes                  | {"clipId":"x","dimension":"nope","targetId":"male","username":"{user}","value":1} |
       | POST   | /subscriptions/request  | {"email":"not-an-email","username":"{user}"}                            |
 
   Scenario Outline: Admin endpoints require the API key
@@ -22,3 +23,15 @@ Feature: Input validation and access control
       | DELETE | /votes?username={user}     |
       | POST   | /clips                     |
       | DELETE | /transcriptions/1          |
+      | GET    | /issue-reports             |
+      | PATCH  | /issue-reports/1/status    |
+      | POST   | /clips/x/flag-irrelevant?username=lid-mms |
+
+  Scenario Outline: Writing as a pipeline identity requires the API key
+    When I send "<method>" "<path>" with JSON '<body>'
+    Then the response status is 401
+
+    Examples:
+      | method | path            | body                                                                                   |
+      | POST   | /votes          | {"clipId":"x","dimension":"dialect","targetId":"central","username":"derivat-de-poblacio","value":1} |
+      | POST   | /transcriptions | {"clipId":"x","origin":"whisper-large-v3-turbo","text":"t"}                           |

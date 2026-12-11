@@ -8,7 +8,7 @@ describe('EmailService', () => {
   const saved = { ...process.env };
 
   beforeEach(() => {
-    process.env.HMAC_SECRET_KEY = 'test-secret';
+    process.env.HMAC_SECRET_KEY = 'test-secret-that-is-at-least-32-characters-long';
     process.env.FRONTEND_BASE_URL = 'https://garbellaveus.example/';
     delete process.env.SMTP_HOST;
   });

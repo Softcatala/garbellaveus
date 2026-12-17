@@ -3,7 +3,7 @@ const { setWorldConstructor, setDefaultTimeout } = require('@cucumber/cucumber')
 setDefaultTimeout(60_000);
 
 const SITE = (process.env.FAT_BASE_URL || 'https://garbellaveus.softcatala.org').replace(/\/$/, '');
-const API = `${SITE}/api`;
+const API = (process.env.FAT_API_URL || `${SITE}/api`).replace(/\/$/, '');
 // Every row this run creates belongs to this user, which is what cleanup deletes.
 const USER = process.env.FAT_USERNAME || `fat-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`;
 const API_KEY = process.env.FAT_API_KEY || '';

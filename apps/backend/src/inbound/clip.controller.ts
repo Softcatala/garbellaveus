@@ -10,10 +10,11 @@ import {
   DefaultValuePipe,
   BadRequestException,
   UseGuards,
+  Headers,
 } from '@nestjs/common';
 import { ClipService, IRRELEVANT_REASONS, IrrelevantReason } from '../service/clip.service';
 import { TranscriptionService } from '../service/transcription.service';
-import { ApiKeyGuard } from './api-key.guard';
+import { ApiKeyGuard, requireApiKeyForPipelineIdentity } from './api-key.guard';
 import { IsString, IsOptional, IsNumber, IsNotEmpty } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -83,8 +84,10 @@ export class ClipController {
     @Param('id') id: string,
     @Query('username') username: string,
     @Query('reason') reason: string = 'not_catalan',
+    @Headers('x-api-key') apiKey?: string,
   ) {
     if (!username) throw new BadRequestException('username required');
+    requireApiKeyForPipelineIdentity(username, apiKey);
     if (!IRRELEVANT_REASONS.includes(reason as IrrelevantReason)) {
       throw new BadRequestException(`invalid reason: ${reason}`);
     }
@@ -93,8 +96,13 @@ export class ClipController {
   }
 
   @Delete(':id/flag-irrelevant')
-  async unflagIrrelevant(@Param('id') id: string, @Query('username') username: string) {
+  async unflagIrrelevant(
+    @Param('id') id: string,
+    @Query('username') username: string,
+    @Headers('x-api-key') apiKey?: string,
+  ) {
     if (!username) throw new BadRequestException('username required');
+    requireApiKeyForPipelineIdentity(username, apiKey);
     await this.clipService.unflagIrrelevant(id, username);
     return { ok: true };
   }

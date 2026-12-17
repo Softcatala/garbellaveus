@@ -34,6 +34,7 @@ import argparse
 import csv
 import json
 import logging
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -72,6 +73,12 @@ ORIGIN = "distilled-bsc"
 # HTTP helpers (same pattern as transcribe.py)
 # ---------------------------------------------------------------------------
 
+
+# X-Api-Key for the backend: writing as a pipeline (a non-'human' transcription
+# origin, or a `derivat-de-poblacio`/`lid-*` vote or flag) needs it. Set from
+# --api-key / $CATVOICE_API_KEY in main().
+API_HEADERS: dict[str, str] = {}
+
 def http_get_json(url: str, timeout: int = 30):
     with urllib.request.urlopen(url, timeout=timeout) as resp:
         return json.loads(resp.read())
@@ -84,7 +91,7 @@ def http_post_json(url: str, payload: dict, timeout: int = 15, retries: int = 3)
         try:
             data = json.dumps(payload).encode()
             req = urllib.request.Request(
-                url, data=data, headers={"Content-Type": "application/json"}
+                url, data=data, headers={"Content-Type": "application/json", **API_HEADERS}
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read())
@@ -239,6 +246,8 @@ def _post_one(api_url: str, clip_id: str, text: str, metadata: dict) -> tuple[st
 def main():
     parser = argparse.ArgumentParser(description="Import BSC-LT distilled transcriptions into catvoice")
     parser.add_argument("--api-url", default="http://localhost:3000")
+    parser.add_argument("--api-key", default=os.environ.get("CATVOICE_API_KEY"),
+                        help="backend API key (X-Api-Key); default $CATVOICE_API_KEY")
     parser.add_argument("--splits", default=",".join(ALL_SPLITS),
                          help=f"Comma-separated subset of {ALL_SPLITS}")
     parser.add_argument("--max", type=int, default=0, help="Max transcriptions to attempt (0=all)")
@@ -248,6 +257,8 @@ def main():
     parser.add_argument("--concurrency", type=int, default=1,
                          help="Number of POST /transcriptions requests to run in parallel (default 1 = sequential)")
     args = parser.parse_args()
+    if args.api_key:
+        API_HEADERS["X-Api-Key"] = args.api_key
     api_url = args.api_url.rstrip("/")
     splits = [s.strip() for s in args.splits.split(",") if s.strip()]
     for s in splits:

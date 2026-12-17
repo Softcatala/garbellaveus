@@ -48,3 +48,6 @@ Then('the field {string} is greater than {int}', function (path, n) { assert.ok(
 Then('the field {string} is true', function (path) { assert.equal(field(this.res.json, path), true); });
 Then('the field {string} is false', function (path) { assert.equal(field(this.res.json, path), false); });
 Then('the field {string} has {int} entries', function (path, n) { assert.equal(field(this.res.json, path).length, n); });
+
+Then('the field {string} is a list', function (path) { assert.ok(Array.isArray(field(this.res.json, path)), `${path} is not a list`); });
+Then('the field {string} is a date', function (path) { assert.ok(!Number.isNaN(Date.parse(field(this.res.json, path))), `${path} is not a date`); });

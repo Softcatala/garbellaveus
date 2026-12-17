@@ -96,7 +96,10 @@ export class EmailService {
   // transport errors; callers decide whether that is fatal.
   async send(message: OutgoingEmail): Promise<boolean> {
     if (!this.smtpConfigured) {
-      this.logger.warn(`SMTP not configured; not sending "${message.subject}":\n${message.text}`);
+      // The text holds the address's confirm/unsubscribe links, so it is only
+      // logged in local development (where it is the way to get the link).
+      const body = process.env.NODE_ENV === 'development' ? `:\n${message.text}` : ' (text only logged when NODE_ENV=development)';
+      this.logger.warn(`SMTP not configured; not sending "${message.subject}"${body}`);
       this.metrics.emailsTotal.inc({ kind: message.kind, outcome: 'not_configured' });
       return false;
     }

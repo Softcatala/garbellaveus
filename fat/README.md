@@ -29,6 +29,7 @@ FAT_EXPECTED_VERSION=$(git rev-parse --short HEAD) FAT_API_KEY=… npm run fat
 | Variable | Default | Purpose |
 |---|---|---|
 | `FAT_BASE_URL` | `https://garbellaveus.softcatala.org` | Site under test (API is `<base>/api`) |
+| `FAT_API_URL` | `<base>/api` | API root, for stacks that serve the API on its own host (staging: `https://api.catvoice.internal.liam.cat`) |
 | `FAT_API_KEY` | none | The backend `API_KEY`. Used **only** for cleanup (`DELETE /votes?username=`). Write scenarios refuse to run without it |
 | `FAT_USERNAME` | `fat-YYYYMMDD` | The one username every test row is created under |
 | `FAT_EXPECTED_VERSION` | none | Fails if `x-app-version` is not this commit |

@@ -90,3 +90,18 @@ Then('I have no {string} vote on the {string} clip', async function (dimension, 
   const r = await this.api('GET', `/votes/clip/${this.picks[dim].clip.clipId}/user/${this.user}`);
   assert.ok(!r.json.some((v) => v.dimension === dimension));
 });
+
+When('I submit the correction {string} on the {string} clip', async function (text, dimension) {
+  const clipId = this.picks[dimension].clip.clipId;
+  this.touched.add(clipId);
+  await this.api('POST', '/transcriptions', { clipId, origin: 'human', text });
+  if (this.res.json?.id != null) this.createdTranscriptions.add(this.res.json.id);
+  this.lastCorrection = { clipId, text, id: this.res.json?.id };
+});
+
+Then("the correction is listed in the clip's transcriptions", async function () {
+  const { clipId, id } = this.lastCorrection;
+  const r = await this.api('GET', `/clips/${clipId}/transcriptions`);
+  assert.equal(r.status, 200);
+  assert.ok(r.json.some((t) => t.id === id && t.origin === 'human'), `transcription ${id} not listed on ${clipId}`);
+});

@@ -19,6 +19,7 @@ class FatWorld {
     this.touched = new Set(); // clip ids this scenario wrote to
     this.flagged = new Set();
     this.lastVote = null;
+    this.createdTranscriptions = new Set();
   }
 
   expand(text) {

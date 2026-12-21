@@ -38,6 +38,17 @@ Never commit the key; ask whoever operates the deployment for it.
 
 Run one scenario: `npx cucumber-js --name "A single flag"`. Run one file: `npx cucumber-js features/audio.feature`.
 
+## In GitLab CI
+
+The `acceptance-production` job (`.gitlab-ci.yml`, stage `verify`) runs after every deploy of
+`main`: `scripts/wait-for-version.js` waits up to 15 minutes for production to serve the
+pipeline's commit in `x-app-version`, then the suite runs pinned to that commit, with a JUnit
+report shown on the pipeline's Tests tab.
+
+It runs read-only unless the project's CI/CD variable `FAT_API_KEY` is set (masked and
+protected) to the backend `API_KEY`. With it, the `@writes` scenarios also run and clean up after
+themselves. Re-run the job from the pipeline page to check production again without a deploy.
+
 ## Safety rules for scenarios that write (`@writes`)
 
 Production has real reviewers, so write scenarios follow these rules. Keep them when adding new ones.

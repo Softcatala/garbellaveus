@@ -9,6 +9,7 @@ stages:
   - test
   - build
   - deploy
+  - verify
 
 test-backend:
   image: node:22-alpine
@@ -52,3 +53,35 @@ deploy:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   extends: .default-deploy
+
+# Functional acceptance tests (fat/) against production, once it serves this
+# commit. Read-only unless the FAT_API_KEY CI/CD variable (masked, protected)
+# holds the backend API_KEY: the write scenarios need it to delete their test
+# votes, flags and corrections afterwards, and refuse to run without it.
+acceptance-production:
+  image: node:22-alpine
+  stage: verify
+  needs: [deploy]
+  resource_group: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    FAT_BASE_URL: https://garbellaveus.softcatala.org
+    FAT_EXPECTED_VERSION: $CI_COMMIT_SHORT_SHA
+  before_script:
+    - cd fat
+    - npm ci --no-audit --no-fund
+  script:
+    - node scripts/wait-for-version.js "$CI_COMMIT_SHORT_SHA" 900
+    - |
+      if [ -n "$FAT_API_KEY" ]; then
+        npx cucumber-js --format progress --format junit:reports/fat.xml
+      else
+        echo "FAT_API_KEY is not set: running the read-only scenarios only"
+        npx cucumber-js --tags 'not @writes' --format progress --format junit:reports/fat.xml
+      fi
+  artifacts:
+    when: always
+    expire_in: 30 days
+    reports:
+      junit: fat/reports/fat.xml

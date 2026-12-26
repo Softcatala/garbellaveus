@@ -89,3 +89,18 @@ acceptance-production:
     expire_in: 30 days
     reports:
       junit: fat/reports/fat.xml
+
+# Temporary: what can the runner reach? (api-triggered pipelines only)
+net-probe:
+  image: node:22-alpine
+  stage: verify
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "api"
+  script:
+    - 'echo "server: $CI_SERVER_URL host=$CI_SERVER_HOST registry=$CI_REGISTRY"'
+    - cat /etc/resolv.conf; ip route 2>&1 | head -5
+    - for h in garbellaveus.softcatala.org gitlab.softcatala.org dockerkvm1.scnet tramuntana.softcatala.org; do echo "-- $h"; getent hosts $h || echo "no dns"; done
+    - for t in "193.144.12.7 443" "193.144.12.7 80" "193.144.12.7 3333" "193.144.12.7 22"; do nc -zv -w 4 $t 2>&1 | tail -1; done
+    - wget -q -O- -T 8 https://gitlab.softcatala.org/api/v4/version 2>&1 | head -c 200 || echo "gitlab https failed"
+    - wget -S -q -O /dev/null -T 8 http://garbellaveus.softcatala.org/api/health 2>&1 | head -3 || echo "garbella http failed"

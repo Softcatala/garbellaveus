@@ -61,18 +61,32 @@ deploy:
 acceptance-production:
   image: node:22-alpine
   stage: verify
-  needs: [deploy]
+  needs:
+    - job: deploy
+      optional: true
   resource_group: production
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # Run it by hand from the pipeline page (or `glab ci run`/the API) on any branch.
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
   variables:
     FAT_BASE_URL: https://garbellaveus.softcatala.org
     FAT_EXPECTED_VERSION: $CI_COMMIT_SHORT_SHA
+    # The runner's DNS gives the public IP, which refuses connections from inside
+    # the network; dockerkvm1 (10.50.0.1) serves the same site (see fat/scripts/resolve-override.js).
+    FAT_RESOLVE: garbellaveus.softcatala.org=10.50.0.1
+    NODE_OPTIONS: --require=./scripts/resolve-override.js
   before_script:
     - cd fat
     - npm ci --no-audit --no-fund
   script:
-    - node scripts/wait-for-version.js "$CI_COMMIT_SHORT_SHA" 900
+    # Manual runs on a branch test whatever production serves now.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        node scripts/wait-for-version.js "$CI_COMMIT_SHORT_SHA" 900
+      else
+        unset FAT_EXPECTED_VERSION
+      fi
     - |
       if [ -n "$FAT_API_KEY" ]; then
         npx cucumber-js --format progress --format junit:reports/fat.xml
@@ -85,3 +99,4 @@ acceptance-production:
     expire_in: 30 days
     reports:
       junit: fat/reports/fat.xml
+

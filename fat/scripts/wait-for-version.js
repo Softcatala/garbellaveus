@@ -15,6 +15,7 @@ if (!/^[0-9a-f]{8}$/.test(want)) {
 (async () => {
   const started = Date.now();
   let seen = '';
+  let diagnosed = false;
   while (Date.now() - started < timeoutMs) {
     try {
       const r = await fetch(`${api}/health`, { signal: AbortSignal.timeout(10_000) });
@@ -24,7 +25,18 @@ if (!/^[0-9a-f]{8}$/.test(want)) {
         return;
       }
     } catch (error) {
-      seen = error.name;
+      // `fetch failed` hides the reason in error.cause (DNS, refused, timeout...).
+      const cause = error.cause || {};
+      seen = [error.name, cause.code, cause.message].filter(Boolean).join(' ');
+      if (!diagnosed) {
+        diagnosed = true;
+        try {
+          const { hostname } = new URL(api);
+          console.log(`dns lookup ${hostname}:`, JSON.stringify(await require('node:dns').promises.lookup(hostname, { all: true })));
+        } catch (dnsError) {
+          console.log(`dns lookup failed: ${dnsError.code || dnsError.message}`);
+        }
+      }
     }
     console.log(`waiting for ${want}, currently ${seen}`);
     await new Promise((resolve) => setTimeout(resolve, 15_000));

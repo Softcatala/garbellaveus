@@ -67,8 +67,8 @@ acceptance-production:
   resource_group: production
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    # Run it by hand from the pipeline page (or `glab ci run`) on any branch.
-    - if: $CI_PIPELINE_SOURCE == "web"
+    # Run it by hand from the pipeline page (or `glab ci run`/the API) on any branch.
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
   variables:
     FAT_BASE_URL: https://garbellaveus.softcatala.org
     FAT_EXPECTED_VERSION: $CI_COMMIT_SHORT_SHA

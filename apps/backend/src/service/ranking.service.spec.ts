@@ -261,8 +261,13 @@ describe('RankingService', () => {
 
     expect(await clipService.syncHiddenSourceVideos({ AAAAAAAAAAA: 'removed' })).toEqual({ hidden: 2, shown: 0 });
     expect(await clipService.syncHiddenSourceVideos({ AAAAAAAAAAA: 'removed' })).toEqual({ hidden: 0, shown: 0 });
+    // Draws are random: c3 is one of 10 eligible clips, so 40 draws miss it
+    // about 1.5% of the time. Keep drawing until it shows up (400 draws miss
+    // it with probability ~5e-19) while checking that no draw is ever hidden.
     const served = new Set<string>();
-    for (let i = 0; i < 40; i++) served.add((await clipService.nextForEvaluation(ALICE, 'transcription'))!.clipId);
+    for (let i = 0; i < 400 && !served.has('c3'); i++) {
+      served.add((await clipService.nextForEvaluation(ALICE, 'transcription'))!.clipId);
+    }
     expect(served.has('c1') || served.has('c2')).toBe(false);
     expect(served.has('c3')).toBe(true);
 

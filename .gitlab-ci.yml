@@ -72,11 +72,21 @@ acceptance-production:
   variables:
     FAT_BASE_URL: https://garbellaveus.softcatala.org
     FAT_EXPECTED_VERSION: $CI_COMMIT_SHORT_SHA
+    # The runner's DNS gives the public IP, which refuses connections from inside
+    # the network; dockerkvm1 (10.50.0.1) serves the same site (see fat/scripts/resolve-override.js).
+    FAT_RESOLVE: garbellaveus.softcatala.org=10.50.0.1
+    NODE_OPTIONS: --require=./scripts/resolve-override.js
   before_script:
     - cd fat
     - npm ci --no-audit --no-fund
   script:
-    - node scripts/wait-for-version.js "$CI_COMMIT_SHORT_SHA" 900
+    # Manual runs on a branch test whatever production serves now.
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then
+        node scripts/wait-for-version.js "$CI_COMMIT_SHORT_SHA" 900
+      else
+        unset FAT_EXPECTED_VERSION
+      fi
     - |
       if [ -n "$FAT_API_KEY" ]; then
         npx cucumber-js --format progress --format junit:reports/fat.xml
@@ -90,17 +100,3 @@ acceptance-production:
     reports:
       junit: fat/reports/fat.xml
 
-# Temporary: what can the runner reach? (api-triggered pipelines only)
-net-probe:
-  image: node:22-alpine
-  stage: verify
-  needs: []
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "api"
-  script:
-    - 'echo "server: $CI_SERVER_URL host=$CI_SERVER_HOST registry=$CI_REGISTRY"'
-    - cat /etc/resolv.conf; ip route 2>&1 | head -5
-    - for h in garbellaveus.softcatala.org gitlab.softcatala.org dockerkvm1.scnet tramuntana.softcatala.org; do echo "-- $h"; getent hosts $h || echo "no dns"; done
-    - for t in "193.144.12.7 443" "193.144.12.7 80" "193.144.12.7 3333" "193.144.12.7 22"; do nc -zv -w 4 $t 2>&1 | tail -1; done
-    - wget -q -O- -T 8 https://gitlab.softcatala.org/api/v4/version 2>&1 | head -c 200 || echo "gitlab https failed"
-    - wget -S -q -O /dev/null -T 8 http://garbellaveus.softcatala.org/api/health 2>&1 | head -3 || echo "garbella http failed"
